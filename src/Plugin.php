@@ -38,6 +38,7 @@ final class Plugin {
 		Lifecycle::register();
 		Title\Override::register();
 		Rest::register();
+		add_action( 'deleted_post', array( Tests::class, 'on_deleted_post' ) );
 
 		/**
 		 * Fires once the plugin has booted.

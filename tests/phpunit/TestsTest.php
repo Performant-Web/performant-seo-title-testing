@@ -10,6 +10,7 @@ namespace Performant\SeoTitleTesting\Tests;
 use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
+use Performant\SeoTitleTesting\Title\Store;
 use WP_UnitTestCase;
 
 /**
@@ -156,7 +157,7 @@ class TestsTest extends WP_UnitTestCase {
 		$this->assertNull( Tests::applied_for_post( 7 ) );
 		$this->assertNull( Tests::last_title_change( 7 ) );
 		$this->assertFalse( Tests::make_room() );
-		$this->assertFalse( Tests::delete( 1 ) );
+		$this->assertWPError( Tests::delete( 1 ) );
 		$this->assertSame(
 			array(
 				'rows'  => array(),
@@ -164,5 +165,167 @@ class TestsTest extends WP_UnitTestCase {
 			),
 			Tests::list()
 		);
+	}
+
+	private function applied( array $fields ): int {
+		$id = $this->make( $fields + array( 'applied' => 1 ) );
+		Store::set( 7, (string) ( $fields['test_title'] ?? 'New' ) );
+		return $id;
+	}
+
+	private function entries( string $action ): int {
+		$n = 0;
+		foreach ( (array) get_option( 'perftitle_events', array() ) as $event ) {
+			$n += ( ( $event['action'] ?? $event['data']['action'] ?? '' ) === $action ) ? 1 : 0;
+		}
+		return $n;
+	}
+
+	public function test_restore_finished_test_without_prior() {
+		update_option( 'perftitle_events', array(), false );
+		$id  = $this->applied(
+			array(
+				'state'          => Tests::FINISHED,
+				'original_title' => 'Old Title – Site',
+			)
+		);
+		$row = Tests::restore( $id );
+		$this->assertSame( '', (string) get_post_meta( 7, Store::META_KEY, true ) );
+		$this->assertSame( 0, (int) get_option( 'perftitle_applied' ) );
+		$this->assertSame( Tests::RESTORED, $row['decision'] );
+		$this->assertSame( 0, (int) $row['applied'] );
+		$this->assertNull( $row['stop_reason'] );
+		$this->assertSame( 1, $this->entries( 'restored' ) );
+		$this->assertSame( 409, Tests::restore( $id )->get_error_data()['status'] );
+		$this->assertSame( 'perftitle_not_applied', Tests::restore( $id )->get_error_code() );
+	}
+
+	public function test_restore_stops_a_running_test() {
+		$id  = $this->applied( array( 'state' => Tests::MEASURING ) );
+		$row = Tests::restore( $id );
+		$this->assertSame( Tests::STOPPED, $row['state'] );
+		$this->assertSame( Tests::STOP_OWNER, $row['stop_reason'] );
+		$this->assertNotNull( $row['finished_at'] );
+		$this->assertSame( '', (string) get_post_meta( 7, Store::META_KEY, true ) );
+	}
+
+	public function test_keep_changes_no_title_and_is_idempotent() {
+		update_option( 'perftitle_events', array(), false );
+		$http = 0;
+		add_filter(
+			'pre_http_request',
+			function () use ( &$http ) {
+				++$http;
+				return new \WP_Error( 'x' );
+			}
+		);
+		$id = $this->applied( array( 'state' => Tests::FINISHED ) );
+		$this->assertSame( Tests::KEPT, Tests::keep( $id )['decision'] );
+		$this->assertSame( Tests::KEPT, Tests::keep( $id )['decision'] );
+		$this->assertSame( 1, $this->entries( 'kept' ) );
+		$this->assertSame( 0, $http );
+		$this->assertNotEmpty( get_post_meta( 7, Store::META_KEY, true ) );
+	}
+
+	public function test_prior_chain() {
+		$one = $this->applied(
+			array(
+				'state'      => Tests::FINISHED,
+				'test_title' => 'Title B',
+				'decision'   => Tests::KEPT,
+				'applied'    => 0,
+			)
+		);
+		$two = $this->applied(
+			array(
+				'state'         => Tests::FINISHED,
+				'test_title'    => 'Title C',
+				'prior_test_id' => $one,
+			)
+		);
+		Tests::restore( $two );
+		$this->assertSame( 1, (int) Tests::get( $one )['applied'] );
+		$this->assertSame( 0, (int) Tests::get( $two )['applied'] );
+		$this->assertSame( 'Title B', get_post_meta( 7, Store::META_KEY, true )['title'] );
+
+		Tests::update( $one, array( 'applied' => 0 ) );
+		Tests::update(
+			$two,
+			array(
+				'applied'  => 1,
+				'decision' => '',
+			)
+		);
+		Tests::keep( $two );
+		$this->assertSame( 0, (int) Tests::get( $one )['applied'] );
+		Tests::restore( $two );
+		$this->assertSame( 1, (int) Tests::get( $one )['applied'] );
+		$this->assertSame( 'Title B', get_post_meta( 7, Store::META_KEY, true )['title'] );
+	}
+
+	public function test_refusals() {
+		$this->assertSame( 404, Tests::keep( 99 )->get_error_data()['status'] );
+		$this->assertSame( 404, Tests::restore( 99 )->get_error_data()['status'] );
+		$this->assertSame( 404, Tests::delete( 99 )->get_error_data()['status'] );
+		$running = $this->applied( array( 'state' => Tests::MEASURING ) );
+		$this->assertSame( 'perftitle_not_finished', Tests::keep( $running )->get_error_code() );
+		$done = $this->applied( array( 'state' => Tests::FINISHED ) );
+		Tests::restore( $done );
+		$this->assertSame( 'perftitle_not_applied', Tests::keep( $done )->get_error_code() );
+		$this->assertSame( 'perftitle_not_applied', Tests::restore( $this->make( array( 'state' => Tests::FINISHED ) ) )->get_error_code() );
+	}
+
+	public function test_delete_rules() {
+		$kept = $this->decided( Tests::KEPT, '2026-03-20 12:00:00' );
+		$this->assertSame( 'perftitle_not_restored', Tests::delete( $kept )->get_error_code() );
+		$id = $this->decided( Tests::RESTORED, '2026-03-20 19:00:00' );
+		Periods::freeze( strtotime( '2026-04-17 12:00:00 UTC' ) );
+		$this->assertSame( 'perftitle_too_recent', Tests::delete( $id )->get_error_code() );
+		Periods::freeze( strtotime( '2026-04-18 12:00:00 UTC' ) );
+		$this->assertSame(
+			array(
+				'deleted' => true,
+				'id'      => $id,
+			),
+			Tests::delete( $id )
+		);
+		$this->assertNull( Tests::get( $id ) );
+	}
+
+	public function test_deleted_post_stops_and_clears() {
+		update_option( 'perftitle_events', array(), false );
+		$post = self::factory()->post->create();
+		$run  = $this->make(
+			array(
+				'post_id' => $post,
+				'state'   => Tests::MEASURING,
+				'applied' => 1,
+			)
+		);
+		Store::set( $post, 'New' );
+		wp_delete_post( $post, true );
+		$row = Tests::get( $run );
+		$this->assertSame( Tests::STOPPED, $row['state'] );
+		$this->assertSame( Tests::STOP_PAGE_GONE, $row['stop_reason'] );
+		$this->assertSame( Tests::RESTORED, $row['decision'] );
+		$this->assertSame( 0, (int) $row['applied'] );
+		$this->assertSame( 1, $this->entries( 'stopped' ) );
+		$this->assertNull( Tests::open() );
+		$this->assertSame( 0, (int) get_option( 'perftitle_applied' ) );
+
+		$post2 = self::factory()->post->create();
+		$kept  = $this->make(
+			array(
+				'post_id'  => $post2,
+				'state'    => Tests::FINISHED,
+				'decision' => Tests::KEPT,
+				'applied'  => 1,
+			)
+		);
+		wp_delete_post( $post2, true );
+		$row = Tests::get( $kept );
+		$this->assertSame( Tests::FINISHED, $row['state'] );
+		$this->assertSame( Tests::RESTORED, $row['decision'] );
+		$this->assertSame( 0, (int) $row['applied'] );
 	}
 }

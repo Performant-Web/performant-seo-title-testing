@@ -8,6 +8,7 @@
 namespace Performant\SeoTitleTesting\Tests;
 
 use Performant\SeoTitleTesting\Lifecycle;
+use Performant\SeoTitleTesting\Tests;
 use WP_REST_Request;
 use WP_UnitTestCase;
 
@@ -113,5 +114,60 @@ class RestTest extends WP_UnitTestCase {
 		$result = $this->call( '/tests', '1', 'N', 7 );
 		$this->assertSame( 400, $result->get_status() );
 		$this->assertSame( 'rest_invalid_param', $result->as_error()->get_error_code() );
+	}
+
+	private function act( string $method, string $route ) {
+		return rest_do_request( new WP_REST_Request( $method, '/performant-title/v1' . $route ) );
+	}
+
+	public function test_keep_restore_delete_routes() {
+		$routes = array(
+			array( 'POST', '/tests/1/keep' ),
+			array( 'POST', '/tests/1/restore' ),
+			array( 'DELETE', '/tests/1' ),
+		);
+		foreach ( $routes as $route ) {
+			wp_set_current_user( 0 );
+			$this->assertSame( 401, $this->act( ...$route )->get_status() );
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+			$this->assertSame( 403, $this->act( ...$route )->get_status() );
+		}
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		foreach ( $routes as $route ) {
+			$this->assertSame( 404, $this->act( ...$route )->get_status() );
+		}
+	}
+
+	public function test_keep_and_restore_budget() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$post = self::factory()->post->create();
+		$mk   = fn() => Tests::create(
+			array(
+				'post_id'        => $post,
+				'url'            => 'https://example.org/a/',
+				'original_title' => 'Old',
+				'test_title'     => 'New',
+				'length_days'    => 14,
+				'state'          => Tests::FINISHED,
+				'applied'        => 1,
+			)
+		);
+		$keep = $mk();
+		$rest = $mk();
+		foreach ( array( "/tests/$keep/keep", "/tests/$rest/restore" ) as $route ) {
+			$log   = array();
+			$count = function ( $sql ) use ( &$log ) {
+				$log[] = $sql;
+				return $sql;
+			};
+			add_filter( 'query', $count );
+			$this->hosts = array();
+			$this->assertSame( 200, $this->act( 'POST', $route )->get_status() );
+			remove_filter( 'query', $count );
+			// SPEC §10 counts the queries of ours: those on our table.
+			$ours = array_filter( $log, fn( $sql ) => str_contains( $sql, 'perftitle_tests' ) );
+			$this->assertLessThanOrEqual( 8, count( $ours ), implode( "\n", $log ) );
+			$this->assertSame( array(), $this->hosts );
+		}
 	}
 }
