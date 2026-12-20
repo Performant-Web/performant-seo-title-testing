@@ -68,6 +68,43 @@ final class Rest {
 				),
 			)
 		);
+		$id = array(
+			'type'              => 'integer',
+			'sanitize_callback' => 'absint',
+		);
+		foreach ( array( 'keep', 'restore' ) as $action ) {
+			register_rest_route(
+				self::NAMESPACE,
+				'/tests/(?P<id>\\d+)/' . $action,
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => fn( WP_REST_Request $request ) => self::act( $action, (int) $request['id'] ),
+					'permission_callback' => array( self::class, 'allowed' ),
+					'args'                => array( 'id' => $id ),
+				)
+			);
+		}
+		register_rest_route(
+			self::NAMESPACE,
+			'/tests/(?P<id>\\d+)',
+			array(
+				'methods'             => WP_REST_Server::DELETABLE,
+				'callback'            => fn( WP_REST_Request $request ) => self::act( 'delete', (int) $request['id'] ),
+				'permission_callback' => array( self::class, 'allowed' ),
+				'args'                => array( 'id' => $id ),
+			)
+		);
+	}
+
+	/**
+	 * Keep, restore or delete a test.
+	 *
+	 * @param string $action keep, restore or delete.
+	 * @param int    $id     Test id.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	private static function act( string $action, int $id ) {
+		return self::answer( Lifecycle::ensure() ? Tests::$action( $id ) : self::no_table(), 200 );
 	}
 
 	/**

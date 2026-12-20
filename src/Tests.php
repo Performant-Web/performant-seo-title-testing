@@ -7,6 +7,9 @@
 
 namespace Performant\SeoTitleTesting;
 
+use Performant\SeoTitleTesting\Title\Store;
+use WP_Error;
+
 /**
  * Every method returns its empty value (null, [], 0, false) when the table is missing.
  */
@@ -233,13 +236,164 @@ final class Tests {
 	}
 
 	/**
-	 * Delete a test's row when it can be deleted.
+	 * Delete a test's row: only a restored test, more than 28 days after the restore (SPEC §9).
 	 *
 	 * @param int $id Test id.
+	 * @return array{deleted:bool,id:int}|WP_Error
 	 */
-	public static function delete( int $id ): bool {
+	public static function delete( int $id ) {
 		$row = self::get( $id );
-		return $row && self::can_delete( $row ) && self::remove( $id );
+		if ( ! $row ) {
+			return self::not_found();
+		}
+		if ( self::RESTORED !== $row['decision'] ) {
+			return self::refuse( 'perftitle_not_restored', 'Only a test whose original title was restored can be deleted.' );
+		}
+		if ( ! self::can_delete( $row ) ) {
+			return self::refuse( 'perftitle_too_recent', "This test's title change is less than 29 days old. Its row is needed to check the next test's baseline" );
+		}
+		return self::remove( $id ) ? array(
+			'deleted' => true,
+			'id'      => $id,
+		) : self::not_found();
+	}
+
+	/**
+	 * Keep a finished test's title (F6). No request, no meta change.
+	 *
+	 * @param int $id Test id.
+	 * @return array<string, mixed>|WP_Error The updated row.
+	 */
+	public static function keep( int $id ) {
+		$row = self::get( $id );
+		if ( ! $row ) {
+			return self::not_found();
+		}
+		if ( self::KEPT === $row['decision'] ) {
+			return $row;
+		}
+		if ( in_array( $row['state'], array( self::UNCONFIRMED, self::WAITING, self::MEASURING ), true ) ) {
+			return self::refuse( 'perftitle_not_finished', 'The test is still running. Keep applies to a finished test.' );
+		}
+		if ( self::RESTORED === $row['decision'] ) {
+			return self::refuse( 'perftitle_not_applied', 'This test no longer applies its title.' );
+		}
+		self::update(
+			$id,
+			array(
+				'decision'   => self::KEPT,
+				'decided_at' => self::now(),
+			)
+		);
+		Store::log( $id, (int) $row['post_id'], 'kept', (string) $row['test_title'], (string) $row['test_title'] );
+		return self::get( $id ) ?? $row;
+	}
+
+	/**
+	 * Put the previous title back, stopping the test if it is running (F6). The owner's action wins (F4).
+	 *
+	 * @param int $id Test id.
+	 * @return array<string, mixed>|WP_Error The updated row.
+	 */
+	public static function restore( int $id ) {
+		$row = self::get( $id );
+		if ( ! $row ) {
+			return self::not_found();
+		}
+		if ( ! (int) $row['applied'] ) {
+			return self::refuse( 'perftitle_not_applied', 'This test no longer applies its title.' );
+		}
+		$now = self::now();
+		self::transition(
+			$id,
+			array( self::UNCONFIRMED, self::WAITING, self::MEASURING ),
+			array(
+				'state'       => self::STOPPED,
+				'stop_reason' => self::STOP_OWNER,
+				'finished_at' => $now,
+			)
+		);
+		self::update(
+			$id,
+			array(
+				'applied'    => 0,
+				'decision'   => self::RESTORED,
+				'decided_at' => $now,
+			)
+		);
+		$post_id = (int) $row['post_id'];
+		$prior   = $row['prior_test_id'] ? self::get( (int) $row['prior_test_id'] ) : null;
+		if ( $prior ) {
+			Store::set( $post_id, (string) $prior['test_title'] );
+			self::update( (int) $prior['id'], array( 'applied' => 1 ) );
+		} else {
+			Store::set( $post_id, null );
+		}
+		Store::log( $id, $post_id, 'restored', (string) $row['test_title'], $prior ? (string) $prior['test_title'] : (string) $row['original_title'] );
+		return self::get( $id ) ?? $row;
+	}
+
+	/**
+	 * The `deleted_post` hook: the page is gone, so its tests stop and nothing applies (F6).
+	 *
+	 * @param int $post_id Post id.
+	 */
+	public static function on_deleted_post( $post_id ): void {
+		$now     = self::now();
+		$applied = null;
+		foreach ( self::for_post( (int) $post_id ) as $row ) {
+			$running = in_array( $row['state'], array( self::UNCONFIRMED, self::WAITING, self::MEASURING ), true );
+			if ( (int) $row['applied'] ) {
+				$applied = array( $row, $running );
+			}
+			if ( $running ) {
+				self::transition(
+					(int) $row['id'],
+					array( $row['state'] ),
+					array(
+						'state'       => self::STOPPED,
+						'stop_reason' => self::STOP_PAGE_GONE,
+						'finished_at' => $now,
+					)
+				);
+			}
+			$fields = array(
+				'applied'  => 0,
+				'decision' => self::RESTORED,
+			);
+			if ( self::RESTORED !== $row['decision'] ) {
+				$fields['decided_at'] = $now;
+			}
+			self::update( (int) $row['id'], $fields );
+		}
+		Store::recount();
+		if ( $applied ) {
+			Store::log( (int) $applied[0]['id'], (int) $post_id, $applied[1] ? 'stopped' : 'restored', (string) $applied[0]['test_title'], '', $applied[1] ? self::STOP_PAGE_GONE : '' );
+		}
+	}
+
+	/**
+	 * Now, UTC, as stored.
+	 */
+	private static function now(): string {
+		return Periods::now()->format( 'Y-m-d H:i:s' );
+	}
+
+	/**
+	 * The 404 of the three routes.
+	 */
+	private static function not_found(): WP_Error {
+		return new WP_Error( 'perftitle_not_found', 'There is no such test.', array( 'status' => 404 ) );
+	}
+
+	/**
+	 * A 409.
+	 *
+	 * @param string $code    Error code.
+	 * @param string $message Message.
+	 */
+	private static function refuse( string $code, string $message ): WP_Error {
+		return new WP_Error( $code, $message, array( 'status' => 409 ) );
 	}
 
 	/**
