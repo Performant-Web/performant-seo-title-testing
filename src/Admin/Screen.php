@@ -1,0 +1,166 @@
+<?php
+/**
+ * Tools → SEO Title Testing: the Tests tab (SPEC §8 F8, §9).
+ *
+ * @package Performant\SeoTitleTesting
+ */
+
+namespace Performant\SeoTitleTesting\Admin;
+
+use Performant\SeoTitleTesting\Google\Property;
+use Performant\SeoTitleTesting\Lifecycle;
+use Performant\SeoTitleTesting\Plugin;
+use Performant\SeoTitleTesting\Tests;
+
+/**
+ * The one submenu. In milestone 1 it has the Tests content only: the New test form, the list, and a test's panel.
+ * Everything is rendered by the server; the script only calls the REST routes and reloads.
+ */
+final class Screen {
+
+	public const SLUG = 'performant-seo-title-testing';
+
+	/**
+	 * The screen's hook suffix, once the menu is added.
+	 *
+	 * @var string
+	 */
+	private static string $hook = '';
+
+	/**
+	 * Hook the menu and the assets.
+	 */
+	public static function register(): void {
+		add_action( 'admin_menu', array( self::class, 'menu' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
+	}
+
+	/**
+	 * Add Tools → SEO Title Testing.
+	 */
+	public static function menu(): void {
+		$hook       = add_management_page(
+			__( 'SEO Title Testing', 'performant-seo-title-testing' ),
+			__( 'SEO Title Testing', 'performant-seo-title-testing' ),
+			Plugin::capability(),
+			self::SLUG,
+			array( self::class, 'render' )
+		);
+		self::$hook = (string) $hook;
+	}
+
+	/**
+	 * The screen's address.
+	 *
+	 * @param array<string, scalar> $args Query arguments to add.
+	 */
+	public static function url( array $args = array() ): string {
+		return add_query_arg( $args, admin_url( 'tools.php?page=' . self::SLUG ) );
+	}
+
+	/**
+	 * Script and style, on our screen only.
+	 *
+	 * @param string $hook The admin page's hook suffix.
+	 */
+	public static function enqueue( $hook ): void {
+		if ( '' === self::$hook || self::$hook !== $hook ) {
+			return;
+		}
+		wp_enqueue_style( 'perftitle-screen', plugins_url( 'assets/css/screen.css', PERFTITLE_FILE ), array(), PERFTITLE_VERSION );
+		wp_enqueue_script( 'perftitle-screen', plugins_url( 'assets/js/screen.js', PERFTITLE_FILE ), array( 'wp-api-fetch' ), PERFTITLE_VERSION, true );
+		$config = array(
+			'listUrl' => self::url(),
+			'error'   => __( 'Something went wrong. Try again.', 'performant-seo-title-testing' ),
+			'copied'  => __( 'Copied', 'performant-seo-title-testing' ),
+		);
+		wp_add_inline_script( 'perftitle-screen', 'window.perftitleScreen = ' . wp_json_encode( $config ) . ';', 'before' );
+	}
+
+	/**
+	 * Draw the screen.
+	 */
+	public static function render(): void {
+		echo '<div class="wrap perftitle-wrap"><h1>' . esc_html__( 'SEO Title Testing', 'performant-seo-title-testing' ) . '</h1>';
+		if ( ! Lifecycle::ensure() ) {
+			printf(
+				'<div class="notice notice-error inline" data-perftitle-notice><p>%s</p></div></div>',
+				esc_html( Lifecycle::table_error_text() )
+			);
+			return;
+		}
+		$id  = isset( $_GET['test'] ) ? absint( $_GET['test'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A read-only view.
+		$row = $id ? Tests::get( $id ) : null;
+		if ( $row ) {
+			Panel::render( $row );
+		} else {
+			self::render_list();
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * The empty state or the list, with the form above.
+	 */
+	private static function render_list(): void {
+		$table = new TestsTable();
+		$table->prepare_items();
+		if ( ! $table->has_any() ) {
+			printf(
+				'<p>%s</p>',
+				wp_kses(
+					sprintf(
+						/* translators: %s: the number of days, in a span the form updates. */
+						__( "No tests yet. A test changes one page's title, waits for Google to re-read the page, then compares %1\$s days of Search Console numbers with the %1\$s days before.", 'performant-seo-title-testing' ),
+						'<span data-perftitle-days>14</span>'
+					),
+					array( 'span' => array( 'data-perftitle-days' => true ) )
+				)
+			);
+		}
+		self::render_form();
+		if ( $table->has_any() ) {
+			$table->views();
+			$table->display();
+		}
+	}
+
+	/**
+	 * The New test form (F2). It needs JavaScript: the REST routes are the only way to start.
+	 */
+	private static function render_form(): void {
+		?>
+		<h2><?php esc_html_e( 'New test', 'performant-seo-title-testing' ); ?></h2>
+		<noscript><p><?php esc_html_e( 'This form needs JavaScript.', 'performant-seo-title-testing' ); ?></p></noscript>
+		<form id="perftitle-form" class="perftitle-form" method="post" action="" hidden>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><label for="perftitle-page"><?php esc_html_e( 'Page address or post ID', 'performant-seo-title-testing' ); ?></label></th>
+					<td><input type="text" id="perftitle-page" class="regular-text" autocomplete="off"></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="perftitle-title"><?php esc_html_e( 'Test title', 'performant-seo-title-testing' ); ?></label></th>
+					<td><input type="text" id="perftitle-title" class="large-text" maxlength="255" autocomplete="off"></td>
+				</tr>
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Length', 'performant-seo-title-testing' ); ?></th>
+					<td>
+						<label><input type="radio" name="perftitle-days" value="14" checked> <?php esc_html_e( '14 days', 'performant-seo-title-testing' ); ?></label>
+						<label><input type="radio" name="perftitle-days" value="28"> <?php esc_html_e( '28 days', 'performant-seo-title-testing' ); ?></label>
+					</td>
+				</tr>
+			</table>
+			<p>
+				<button type="button" class="button" data-perftitle-check><?php esc_html_e( 'Check page', 'performant-seo-title-testing' ); ?></button>
+				<?php if ( Property::is_connected() ) : ?>
+					<button type="button" class="button button-primary" data-perftitle-start hidden><?php esc_html_e( 'Start test', 'performant-seo-title-testing' ); ?></button>
+				<?php else : ?>
+					<span class="perftitle-connect" data-perftitle-start-blocked hidden><?php esc_html_e( 'Connect Search Console first', 'performant-seo-title-testing' ); ?></span>
+				<?php endif; ?>
+			</p>
+			<p data-perftitle-original hidden></p>
+			<div class="notice notice-error inline" data-perftitle-notice hidden><p></p></div>
+		</form>
+		<?php
+	}
+}
