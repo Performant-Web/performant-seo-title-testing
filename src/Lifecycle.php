@@ -1,0 +1,238 @@
+<?php
+/**
+ * The table per site: create, version, verify, and the activation hooks (SPEC §9, §11, §14).
+ *
+ * @package Performant\SeoTitleTesting
+ */
+
+namespace Performant\SeoTitleTesting;
+
+use WP_Site;
+
+/**
+ * Creates and migrates `{prefix}perftitle_tests` on each site. Never runs on a front-end request.
+ */
+final class Lifecycle {
+
+	public const DB_VERSION         = 1;
+	public const VERSION_OPTION     = 'perftitle_db_version';
+	public const STATE_OPTION       = 'perftitle_state';
+	private const TABLE_NAME_SUFFIX = 'perftitle_tests';
+
+	/**
+	 * Hook the per-site table to new and removed sites of a network.
+	 */
+	public static function register(): void {
+		add_action( 'wp_initialize_site', array( self::class, 'on_new_site' ), 900 );
+		add_action( 'wp_uninitialize_site', array( self::class, 'on_removed_site' ), 10 );
+	}
+
+	/**
+	 * The current site's table name.
+	 */
+	public static function table(): string {
+		global $wpdb;
+		return $wpdb->prefix . self::TABLE_NAME_SUFFIX;
+	}
+
+	/**
+	 * Activation. A network activation loops over nothing: each site gets its table in ensure().
+	 *
+	 * @param bool $network_wide Whether activated for the whole network.
+	 */
+	public static function activate( bool $network_wide = false ): void {
+		if ( $network_wide ) {
+			return;
+		}
+		self::ensure();
+	}
+
+	/**
+	 * Deactivation does nothing yet (the daily check's schedule arrives with the daily job).
+	 */
+	public static function deactivate(): void {}
+
+	/**
+	 * Make sure this site has its table at the current version.
+	 *
+	 * @return bool False when the table is missing after trying; the reason is in `perftitle_state`.
+	 */
+	public static function ensure(): bool {
+		if ( (int) get_option( self::VERSION_OPTION, 0 ) >= self::DB_VERSION && self::table_exists() ) {
+			return true;
+		}
+		return self::migrate();
+	}
+
+	/**
+	 * Run each numbered step above the stored version, in order. Running it again changes nothing.
+	 *
+	 * @return bool Whether the table exists afterwards.
+	 */
+	public static function migrate(): bool {
+		$stored = (int) get_option( self::VERSION_OPTION, 0 );
+		if ( $stored >= self::DB_VERSION && self::table_exists() ) {
+			return true;
+		}
+		// The stored version says done but the table is gone: start again.
+		$from = self::table_exists() ? $stored : 0;
+		for ( $step = $from + 1; $step <= self::DB_VERSION; $step++ ) {
+			if ( ! self::run_step( $step ) ) {
+				return false;
+			}
+			update_option( self::VERSION_OPTION, $step, true );
+		}
+		self::set_state( 'table_error', null );
+		return true;
+	}
+
+	/**
+	 * Create the table on a site added to the network.
+	 *
+	 * @param WP_Site $site The new site.
+	 */
+	public static function on_new_site( WP_Site $site ): void {
+		switch_to_blog( (int) $site->blog_id );
+		self::ensure();
+		restore_current_blog();
+	}
+
+	/**
+	 * Drop the table of a site being deleted.
+	 *
+	 * @param WP_Site $site The site.
+	 */
+	public static function on_removed_site( WP_Site $site ): void {
+		global $wpdb;
+		switch_to_blog( (int) $site->blog_id );
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( self::table() ) . '`' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name.
+		restore_current_blog();
+	}
+
+	/**
+	 * Whether this site's table can be read.
+	 */
+	public static function table_exists(): bool {
+		global $wpdb;
+		$quiet = $wpdb->suppress_errors( true );
+		// SHOW TABLES would miss the temporary tables the test suite uses.
+		$result = $wpdb->query( 'SELECT 1 FROM `' . esc_sql( self::table() ) . '` LIMIT 0' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name.
+		$wpdb->suppress_errors( $quiet );
+		return false !== $result;
+	}
+
+	/**
+	 * One migration step.
+	 *
+	 * @param int $step Step number.
+	 */
+	private static function run_step( int $step ): bool {
+		if ( 1 === $step ) {
+			return self::create_table();
+		}
+		return true;
+	}
+
+	/**
+	 * Step 1: create the table with dbDelta and check it is there.
+	 */
+	private static function create_table(): bool {
+		global $wpdb;
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+		$quiet = $wpdb->suppress_errors( true );
+		$wpdb->flush();
+		dbDelta( self::schema() );
+		$error = is_string( $wpdb->last_error ) ? $wpdb->last_error : '';
+		$wpdb->suppress_errors( $quiet );
+
+		if ( self::table_exists() ) {
+			return true;
+		}
+		self::set_state(
+			'table_error',
+			array(
+				'message' => '' !== $error ? $error : 'The table could not be created.',
+				'time'    => Periods::now()->format( 'Y-m-d H:i:s' ),
+			)
+		);
+		return false;
+	}
+
+	/**
+	 * The CREATE TABLE statement (SPEC §9), in dbDelta's format.
+	 */
+	private static function schema(): string {
+		global $wpdb;
+		$table   = self::table();
+		$charset = $wpdb->get_charset_collate();
+
+		return "CREATE TABLE {$table} (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  post_id BIGINT UNSIGNED NOT NULL,
+  url TEXT NOT NULL,
+  original_title TEXT NOT NULL,
+  test_title VARCHAR(255) NOT NULL,
+  prior_test_id BIGINT UNSIGNED NULL DEFAULT NULL,
+  length_days TINYINT UNSIGNED NOT NULL,
+  state VARCHAR(12) NOT NULL,
+  stop_reason VARCHAR(12) NULL DEFAULT NULL,
+  decision VARCHAR(8) NOT NULL DEFAULT '',
+  applied TINYINT(1) NOT NULL DEFAULT 0,
+  verdict VARCHAR(16) NULL DEFAULT NULL,
+  started_at DATETIME NOT NULL,
+  seen_at DATETIME NULL DEFAULT NULL,
+  crawl_at DATETIME NULL DEFAULT NULL,
+  finished_at DATETIME NULL DEFAULT NULL,
+  decided_at DATETIME NULL DEFAULT NULL,
+  last_checked DATETIME NULL DEFAULT NULL,
+  baseline_start DATE NOT NULL,
+  baseline_end DATE NOT NULL,
+  test_start DATE NULL DEFAULT NULL,
+  test_end DATE NULL DEFAULT NULL,
+  page_base_clicks INT UNSIGNED NULL DEFAULT NULL,
+  page_base_impr INT UNSIGNED NULL DEFAULT NULL,
+  page_test_clicks INT UNSIGNED NULL DEFAULT NULL,
+  page_test_impr INT UNSIGNED NULL DEFAULT NULL,
+  rest_base_clicks BIGINT UNSIGNED NULL DEFAULT NULL,
+  rest_base_impr BIGINT UNSIGNED NULL DEFAULT NULL,
+  rest_test_clicks BIGINT UNSIGNED NULL DEFAULT NULL,
+  rest_test_impr BIGINT UNSIGNED NULL DEFAULT NULL,
+  page_base_pos DECIMAL(6,2) NULL DEFAULT NULL,
+  page_test_pos DECIMAL(6,2) NULL DEFAULT NULL,
+  diff DECIMAL(7,4) NULL DEFAULT NULL,
+  diff_low DECIMAL(7,4) NULL DEFAULT NULL,
+  diff_high DECIMAL(7,4) NULL DEFAULT NULL,
+  inspect_link TEXT NULL DEFAULT NULL,
+  found_title TEXT NULL DEFAULT NULL,
+  last_error VARCHAR(255) NULL DEFAULT NULL,
+  fail_count TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY  (id),
+  KEY state (state),
+  KEY post_id (post_id),
+  KEY decision (decision),
+  KEY applied (applied),
+  KEY started_at (started_at)
+) {$charset};";
+	}
+
+	/**
+	 * Set or (with null) remove one key of the run-state option, a JSON object kept out of autoload.
+	 *
+	 * @param string $key   Key.
+	 * @param mixed  $value Value, or null to remove.
+	 */
+	private static function set_state( string $key, $value ): void {
+		$state = json_decode( (string) get_option( self::STATE_OPTION, '' ), true );
+		$state = is_array( $state ) ? $state : array();
+		if ( null === $value ) {
+			if ( ! array_key_exists( $key, $state ) ) {
+				return;
+			}
+			unset( $state[ $key ] );
+		} else {
+			$state[ $key ] = $value;
+		}
+		update_option( self::STATE_OPTION, wp_json_encode( (object) $state ), false );
+	}
+}
