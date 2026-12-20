@@ -20,6 +20,13 @@ final class Plugin {
 	private static bool $booted = false;
 
 	/**
+	 * The capability that may use the plugin.
+	 */
+	public static function capability(): string {
+		return (string) apply_filters( 'perftitle_capability', 'manage_options' );
+	}
+
+	/**
 	 * Hook everything up, once.
 	 */
 	public static function boot(): void {
@@ -30,6 +37,7 @@ final class Plugin {
 
 		Lifecycle::register();
 		Title\Override::register();
+		Rest::register();
 
 		/**
 		 * Fires once the plugin has booted.

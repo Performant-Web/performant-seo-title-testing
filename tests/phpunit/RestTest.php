@@ -1,0 +1,117 @@
+<?php
+/**
+ * The REST routes (SPEC §9).
+ *
+ * @package Performant\SeoTitleTesting
+ */
+
+namespace Performant\SeoTitleTesting\Tests;
+
+use Performant\SeoTitleTesting\Lifecycle;
+use WP_REST_Request;
+use WP_UnitTestCase;
+
+/**
+ * Covers Rest.
+ */
+class RestTest extends WP_UnitTestCase {
+
+	/**
+	 * Hosts requested.
+	 *
+	 * @var string[]
+	 */
+	private $hosts = array();
+
+	public function set_up() {
+		parent::set_up();
+		Lifecycle::ensure();
+		global $wpdb;
+		$wpdb->query( 'DELETE FROM ' . Lifecycle::table() ); // phpcs:ignore WordPress.DB
+		update_option( 'perftitle_google_key', 'k' );
+		update_option( 'perftitle_google_property', 'p' );
+		$this->hosts = array();
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) {
+				unset( $pre, $args );
+				$this->hosts[] = wp_parse_url( $url, PHP_URL_HOST );
+				return array(
+					'headers'  => array(),
+					'body'     => '<title>Old</title>',
+					'response' => array(
+						'code'    => 200,
+						'message' => '',
+					),
+					'cookies'  => array(),
+				);
+			},
+			10,
+			3
+		);
+	}
+
+	private function call( string $route, string $page, string $title = '', int $days = 14 ) {
+		$request = new WP_REST_Request( 'POST', '/performant-title/v1' . $route );
+		$request->set_body_params(
+			array(
+				'page'  => $page,
+				'title' => $title,
+				'days'  => $days,
+			)
+		);
+		return rest_do_request( $request );
+	}
+
+	public function test_anonymous_and_subscriber_refused() {
+		$id = self::factory()->post->create();
+		foreach ( array( '/tests/preview', '/tests' ) as $route ) {
+			wp_set_current_user( 0 );
+			$this->assertSame( 401, $this->call( $route, (string) $id, 'N' )->get_status() );
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+			$this->assertSame( 403, $this->call( $route, (string) $id, 'N' )->get_status() );
+		}
+	}
+
+	public function test_capability_filter() {
+		$id = self::factory()->post->create();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame( 403, $this->call( '/tests/preview', (string) $id )->get_status() );
+		add_filter( 'perftitle_capability', fn() => 'edit_posts' );
+		$this->assertSame( 200, $this->call( '/tests/preview', (string) $id )->get_status() );
+	}
+
+	public function test_budgets_and_hosts() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$id = self::factory()->post->create();
+		get_post( $id );
+		get_post_meta( $id );
+		update_option( 'perftitle_applied', 0 );
+		update_option( 'perftitle_events', array(), false );
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$this->assertSame( 200, $this->call( '/tests/preview', (string) $id )->get_status() );
+		$this->assertLessThanOrEqual( 5, $wpdb->num_queries - $before );
+		$log = array();
+		add_filter(
+			'query',
+			function ( $sql ) use ( &$log ) {
+				$log[] = $sql;
+				return $sql;
+			}
+		);
+		$result = $this->call( '/tests', (string) $id, 'New', 14 );
+		$this->assertSame( 201, $result->get_status() );
+		// SPEC §10 counts the queries of ours: those on our table. WordPress's own post, meta and option queries are not ours.
+		$ours = array_filter( $log, fn( $sql ) => str_contains( $sql, 'perftitle_tests' ) );
+		$this->assertLessThanOrEqual( 12, count( $ours ), implode( "\n", $log ) );
+		$this->assertSame( array( wp_parse_url( home_url(), PHP_URL_HOST ) ), array_values( array_unique( $this->hosts ) ) );
+	}
+
+	public function test_bad_days() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$result = $this->call( '/tests', '1', 'N', 7 );
+		$this->assertSame( 400, $result->get_status() );
+		$this->assertSame( 'rest_invalid_param', $result->as_error()->get_error_code() );
+	}
+}
