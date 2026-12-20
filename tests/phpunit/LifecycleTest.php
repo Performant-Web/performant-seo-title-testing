@@ -7,7 +7,10 @@
 
 namespace Performant\SeoTitleTesting\Tests;
 
+use Performant\SeoTitleTesting\Core\Events;
 use Performant\SeoTitleTesting\Lifecycle;
+use Performant\SeoTitleTesting\Tests;
+use Performant\SeoTitleTesting\Title\Store;
 use WP_UnitTestCase;
 
 /**
@@ -99,5 +102,60 @@ class LifecycleTest extends WP_UnitTestCase {
 		switch_to_blog( $site_id );
 		$this->assertFalse( Lifecycle::table_exists() );
 		restore_current_blog();
+	}
+
+	public function test_activation_stops_a_running_test_as_deactivated_and_leaves_the_meta() {
+		Lifecycle::activate( false );
+		$post = self::factory()->post->create();
+		Store::set( $post, 'New' );
+		$id = Tests::create(
+			array(
+				'post_id'        => $post,
+				'url'            => 'https://example.org/a/',
+				'original_title' => 'Old',
+				'test_title'     => 'New',
+				'length_days'    => 14,
+				'state'          => Tests::MEASURING,
+				'baseline_start' => '2026-05-01',
+				'baseline_end'   => '2026-05-14',
+			)
+		);
+		delete_option( 'perftitle_events' );
+
+		Lifecycle::activate( false );
+
+		$row = Tests::get( $id );
+		$this->assertSame( 'stopped', $row['state'] );
+		$this->assertSame( 'deactivated', $row['stop_reason'] );
+		$this->assertNotEmpty( $row['finished_at'] );
+		$this->assertSame( 'New', get_post_meta( $post, '_perftitle_title', true )['title'] );
+		$this->assertSame( 1, Events::count( 'title_change' ) );
+		$this->assertSame( 'stopped', Events::last( 1 )[0]['data']['action'] );
+	}
+
+	public function test_activation_recounts_the_applied_titles() {
+		$one = self::factory()->post->create();
+		$two = self::factory()->post->create();
+		add_post_meta(
+			$one,
+			'_perftitle_title',
+			array(
+				'post_id' => $one,
+				'title'   => 'A',
+			)
+		);
+		add_post_meta(
+			$two,
+			'_perftitle_title',
+			array(
+				'post_id' => $two,
+				'title'   => 'B',
+			)
+		);
+		update_option( 'perftitle_applied', 0, true );
+
+		Lifecycle::activate( false );
+
+		$this->assertSame( 2, (int) get_option( 'perftitle_applied' ) );
 	}
 }
