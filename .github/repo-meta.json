@@ -1,0 +1,13 @@
+{
+	"_note": "The repo's About box, kept in code (factory#317): the description is the plugin's one-liner, identical in README.md, readme.txt and the website's plugin page (website#111). Applied to the repo settings by hand until the repo-meta workflow exists.",
+	"description": "Try a new SEO title on a page and compare its click-through rate before and after, from your own Search Console. Honest about what that can't prove.",
+	"homepage": "https://performantweb.com/plugins/seo-title-testing",
+	"topics": [
+		"wordpress",
+		"wordpress-plugin",
+		"seo",
+		"title-tag",
+		"search-console",
+		"ctr"
+	]
+}
