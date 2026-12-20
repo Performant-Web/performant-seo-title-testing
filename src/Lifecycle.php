@@ -187,6 +187,15 @@ final class Lifecycle {
 	}
 
 	/**
+	 * The F8 text for a table that could not be created, with the database's reason.
+	 */
+	public static function table_error_text(): string {
+		$state = json_decode( (string) get_option( self::STATE_OPTION, '' ), true );
+		$why   = is_array( $state ) && isset( $state['table_error']['message'] ) ? (string) $state['table_error']['message'] : '';
+		return "The plugin's table could not be created: " . $why;
+	}
+
+	/**
 	 * The CREATE TABLE statement (SPEC §9), in dbDelta's format.
 	 */
 	private static function schema(): string {

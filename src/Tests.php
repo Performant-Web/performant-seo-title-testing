@@ -431,6 +431,41 @@ final class Tests {
 	}
 
 	/**
+	 * How many tests are in each state, in one query.
+	 *
+	 * @return array<string, int> State => count; states with no test are missing.
+	 */
+	public static function counts(): array {
+		global $wpdb;
+		$quiet = $wpdb->suppress_errors( true );
+		$rows  = $wpdb->get_results( 'SELECT state, COUNT(*) AS n FROM `' . esc_sql( Lifecycle::table() ) . '` GROUP BY state', ARRAY_A ); // phpcs:ignore WordPress.DB
+		$wpdb->suppress_errors( $quiet );
+		$counts = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$counts[ (string) $row['state'] ] = (int) $row['n'];
+		}
+		return $counts;
+	}
+
+	/**
+	 * The test that replaced each given test: the first later test naming it as `prior_test_id`.
+	 *
+	 * @param int[] $ids Test ids.
+	 * @return array<int, int> Replaced id => replacing id.
+	 */
+	public static function successors( array $ids ): array {
+		if ( ! $ids ) {
+			return array();
+		}
+		$found  = array();
+		$values = array_map( 'strval', $ids );
+		foreach ( self::rows( 'WHERE prior_test_id IN (' . self::placeholders( $values ) . ') ORDER BY id DESC', $values ) as $row ) {
+			$found[ (int) $row['prior_test_id'] ] = (int) $row['id'];
+		}
+		return $found;
+	}
+
+	/**
 	 * Keep only known columns.
 	 *
 	 * @param array<string, mixed> $fields Column values.

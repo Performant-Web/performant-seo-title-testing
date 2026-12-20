@@ -152,8 +152,6 @@ final class Rest {
 	 * The 503 for a missing table, with the database's reason.
 	 */
 	private static function no_table(): WP_Error {
-		$state = json_decode( (string) get_option( Lifecycle::STATE_OPTION, '' ), true );
-		$why   = is_array( $state ) && isset( $state['table_error']['message'] ) ? (string) $state['table_error']['message'] : '';
-		return new WP_Error( 'perftitle_no_table', "The plugin's table could not be created: " . $why, array( 'status' => 503 ) );
+		return new WP_Error( 'perftitle_no_table', Lifecycle::table_error_text(), array( 'status' => 503 ) );
 	}
 }

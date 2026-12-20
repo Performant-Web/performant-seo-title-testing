@@ -8,7 +8,7 @@ const PLUGIN = 'performant-seo-title-testing/performant-seo-title-testing';
 
 type Entry = { key: string; label: string };
 
-const OURS: Entry[] = [];
+const OURS: Entry[] = [ { key: 'tools.php → tools.php?page=performant-seo-title-testing', label: 'SEO Title Testing' } ];
 
 async function menuSnapshot( page: Page ): Promise< Entry[] > {
 	await page.goto( '/wp-admin/index.php' );

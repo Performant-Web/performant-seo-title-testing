@@ -1,0 +1,185 @@
+<?php
+/**
+ * The Tests screen (SPEC §8 F8).
+ *
+ * @package Performant\SeoTitleTesting
+ */
+
+namespace Performant\SeoTitleTesting\Tests\Admin;
+
+use Performant\SeoTitleTesting\Admin\Screen;
+use Performant\SeoTitleTesting\Lifecycle;
+use Performant\SeoTitleTesting\Tests;
+use WP_UnitTestCase;
+
+/**
+ * Covers Admin\Screen, Admin\TestsTable and Admin\Panel.
+ */
+class ScreenTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		Lifecycle::ensure();
+		$GLOBALS['wpdb']->query( 'DELETE FROM `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		update_option( 'perftitle_google_key', 'k' );
+		update_option( 'perftitle_google_property', 'p' );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_GET = array();
+	}
+
+	public function tear_down() {
+		$_GET = array();
+		wp_dequeue_script( 'perftitle-screen' );
+		parent::tear_down();
+	}
+
+	private function make( array $fields = array() ): int {
+		return Tests::create(
+			$fields + array(
+				'post_id'        => 0,
+				'url'            => 'https://example.org/a/',
+				'original_title' => 'Old',
+				'test_title'     => 'New',
+				'length_days'    => 14,
+				'state'          => 'finished',
+				'started_at'     => '2026-05-01 10:00:00',
+			)
+		);
+	}
+
+	private function render(): string {
+		ob_start();
+		Screen::render();
+		return (string) ob_get_clean();
+	}
+
+	private function rows( string $html ): int {
+		return (int) preg_match_all( '/data-colname="Page"/', $html );
+	}
+
+	public function test_subscriber_has_no_access() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$GLOBALS['pagenow']     = 'tools.php'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['plugin_page'] = Screen::SLUG; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		Screen::menu();
+		$this->assertFalse( user_can_access_admin_page() );
+		$this->assertFalse( has_action( get_plugin_page_hookname( Screen::SLUG, 'tools.php' ) ) );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		Screen::menu();
+		$this->assertTrue( (bool) has_action( get_plugin_page_hookname( Screen::SLUG, 'tools.php' ) ) );
+	}
+
+	public function test_empty_state_with_14() {
+		$html = $this->render();
+		$this->assertStringContainsString( 'No tests yet. A test changes one page', $html );
+		$this->assertStringContainsString( '<span data-perftitle-days>14</span> days of Search Console numbers with the <span data-perftitle-days>14</span> days before.', $html );
+		$this->assertStringContainsString( 'perftitle-form', $html );
+	}
+
+	public function test_pages_and_filter() {
+		for ( $i = 1; $i <= 25; $i++ ) {
+			$this->make(
+				array(
+					'test_title' => "T$i",
+					'started_at' => sprintf( '2026-05-%02d 10:00:00', $i ),
+					'state'      => 0 === $i % 5 ? 'stopped' : 'finished',
+				)
+			);
+		}
+		$page1 = $this->render();
+		$this->assertSame( 20, $this->rows( $page1 ) );
+		$this->assertLessThan( strpos( $page1, '>T24<' ), strpos( $page1, '>T25<' ) );
+		$_GET['paged'] = 2;
+		$page2         = $this->render();
+		$this->assertSame( 5, $this->rows( $page2 ) );
+		$this->assertStringContainsString( '>T1<', $page2 );
+		$_GET = array( 'state' => 'stopped' );
+		$this->assertSame( 5, $this->rows( $this->render() ) );
+	}
+
+	public function test_on_the_page_now_column() {
+		$first = $this->make(
+			array(
+				'test_title' => 'Kept',
+				'decision'   => 'kept',
+				'applied'    => 0,
+			)
+		);
+		$this->assertSame( 1, $first > 0 ? 1 : 0 );
+		$second = $this->make(
+			array(
+				'test_title'    => 'Later',
+				'prior_test_id' => $first,
+				'applied'       => 1,
+				'started_at'    => '2026-05-02 10:00:00',
+			)
+		);
+		$this->make(
+			array(
+				'test_title' => 'Gone',
+				'decision'   => 'restored',
+				'applied'    => 0,
+				'started_at' => '2026-04-01 10:00:00',
+			)
+		);
+		$html = $this->render();
+		$this->assertStringContainsString( 'Replaced by test #' . $second, $html );
+		$this->assertStringContainsString( 'Original title', $html );
+		$this->assertMatchesRegularExpression( '/data-colname="On the page now">Test title/', $html );
+	}
+
+	public function test_query_budget_with_25_rows() {
+		for ( $i = 1; $i <= 25; $i++ ) {
+			$this->make(
+				array(
+					'post_id'    => self::factory()->post->create(),
+					'started_at' => sprintf( '2026-05-%02d 10:00:00', $i ),
+				)
+			);
+		}
+		$log = array();
+		add_filter(
+			'query',
+			function ( $sql ) use ( &$log ) {
+				$log[] = $sql;
+				return $sql;
+			}
+		);
+		$this->render();
+		$ours = array_filter( $log, fn( $sql ) => str_contains( $sql, 'perftitle_tests' ) );
+		$this->assertLessThanOrEqual( 8, count( $ours ), implode( "\n", $ours ) );
+	}
+
+	public function test_not_connected_replaces_start() {
+		$this->assertStringContainsString( 'data-perftitle-start hidden', $this->render() );
+		delete_option( 'perftitle_google_key' );
+		$html = $this->render();
+		$this->assertStringContainsString( 'Connect Search Console first', $html );
+		$this->assertStringNotContainsString( 'data-perftitle-start hidden', $html );
+	}
+
+	public function test_scripts_only_on_our_screen() {
+		Screen::menu();
+		Screen::enqueue( 'index.php' );
+		$this->assertFalse( wp_script_is( 'perftitle-screen', 'enqueued' ) );
+		Screen::enqueue( get_plugin_page_hookname( Screen::SLUG, 'tools.php' ) );
+		$this->assertTrue( wp_script_is( 'perftitle-screen', 'enqueued' ) );
+	}
+
+	public function test_panel_buttons() {
+		$id = $this->make(
+			array(
+				'test_title' => 'Kept title',
+				'decision'   => 'kept',
+				'applied'    => 1,
+			)
+		);
+
+		$_GET = array( 'test' => $id );
+
+		$html = $this->render();
+		$this->assertStringContainsString( 'Stop applying this title', $html );
+		$this->assertStringContainsString( 'data-perftitle-copy="Kept title"', $html );
+		$this->assertStringNotContainsString( 'data-perftitle-action="keep"', $html );
+	}
+}
