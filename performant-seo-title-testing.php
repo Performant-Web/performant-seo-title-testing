@@ -36,3 +36,6 @@ require_once __DIR__ . '/src/Autoloader.php';
 Performant\SeoTitleTesting\Autoloader::register( __DIR__ . '/src' );
 
 add_action( 'plugins_loaded', array( Performant\SeoTitleTesting\Plugin::class, 'boot' ) );
+
+register_activation_hook( PERFTITLE_FILE, array( Performant\SeoTitleTesting\Lifecycle::class, 'activate' ) );
+register_deactivation_hook( PERFTITLE_FILE, array( Performant\SeoTitleTesting\Lifecycle::class, 'deactivate' ) );
