@@ -37,6 +37,7 @@ final class Plugin {
 
 		Lifecycle::register();
 		Title\Override::register();
+		Core\Jobs::register_hooks();
 		Rest::register();
 		Admin\Screen::register();
 		add_action( 'deleted_post', array( Tests::class, 'on_deleted_post' ) );
