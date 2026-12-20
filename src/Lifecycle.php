@@ -18,7 +18,10 @@ final class Lifecycle {
 	public const DB_VERSION         = 1;
 	public const VERSION_OPTION     = 'perftitle_db_version';
 	public const STATE_OPTION       = 'perftitle_state';
+	public const KEEP_DATA_OPTION   = 'perftitle_keep_data';
+	public const CLEANED_OPTION     = 'perftitle_cleaned';
 	private const TABLE_NAME_SUFFIX = 'perftitle_tests';
+	private const KEPT_OPTIONS      = array( Store::APPLIED_OPTION, self::VERSION_OPTION, 'perftitle_events' );
 
 	/**
 	 * Hook the per-site table to new and removed sites of a network.
@@ -134,6 +137,81 @@ final class Lifecycle {
 		switch_to_blog( (int) $site->blog_id );
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( self::table() ) . '`' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name.
 		restore_current_blog();
+	}
+
+	/**
+	 * Uninstall: this site, or every site of a network 100 at a time. With `perftitle_cleaned` set,
+	 * `cleanup --network` already did the walk. No time limit of our own (SPEC §14).
+	 */
+	public static function uninstall(): void {
+		if ( ! is_multisite() ) {
+			self::uninstall_site();
+			return;
+		}
+		if ( ! get_site_option( self::CLEANED_OPTION ) ) {
+			for ( $offset = 0; ; $offset += 100 ) {
+				$ids = get_sites(
+					array(
+						'fields' => 'ids',
+						'number' => 100,
+						'offset' => $offset,
+					)
+				);
+				if ( ! $ids ) {
+					break;
+				}
+				foreach ( $ids as $id ) {
+					switch_to_blog( (int) $id );
+					self::uninstall_site();
+					restore_current_blog();
+				}
+			}
+		}
+		delete_site_option( self::CLEANED_OPTION );
+		delete_site_option( 'perftitle_deactivated_at' );
+	}
+
+	/**
+	 * Remove this site's data. The Google key, its token and the schedule go always; with "Keep data"
+	 * the table, the post meta and the options in KEPT_OPTIONS stay (SPEC §9, §14; Must never 8).
+	 */
+	public static function uninstall_site(): void {
+		global $wpdb;
+		$keep = (bool) get_option( self::KEEP_DATA_OPTION );
+		foreach ( array( 'perftitle_google_key', 'perftitle_google_property', self::STATE_OPTION, self::KEEP_DATA_OPTION ) as $option ) {
+			delete_option( $option );
+		}
+		delete_transient( 'perftitle_google_token' );
+		wp_unschedule_hook( 'perftitle_daily_check' );
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( '', array(), 'perftitle' );
+		}
+		if ( ! $keep ) {
+			$quiet = $wpdb->suppress_errors( true );
+			$wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( self::table() ) . '`' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name.
+			$wpdb->suppress_errors( $quiet );
+			delete_post_meta_by_key( Store::META_KEY );
+		}
+		$kept = $keep ? self::KEPT_OPTIONS : array();
+		foreach ( array( 'perftitle_', '_transient_perftitle_', '_transient_timeout_perftitle_' ) as $prefix ) {
+			self::delete_options_starting( $prefix, $kept );
+		}
+	}
+
+	/**
+	 * Delete every option of this site whose name starts with the prefix, except the listed ones. Each
+	 * goes through delete_option so a persistent object cache forgets it too.
+	 *
+	 * @param string   $prefix Name prefix.
+	 * @param string[] $except Names to keep.
+	 */
+	private static function delete_options_starting( string $prefix, array $except ): void {
+		global $wpdb;
+		$sql   = $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $prefix ) . '%' );
+		$names = $wpdb->get_col( $sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Prepared above; uninstall only.
+		foreach ( array_diff( (array) $names, $except ) as $name ) {
+			delete_option( (string) $name );
+		}
 	}
 
 	/**
