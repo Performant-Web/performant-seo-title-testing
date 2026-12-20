@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting;
 
+use Performant\SeoTitleTesting\Title\Store;
 use WP_Site;
 
 /**
@@ -45,6 +46,32 @@ final class Lifecycle {
 			return;
 		}
 		self::ensure();
+		self::recount_and_stop();
+	}
+
+	/**
+	 * Recount the applied titles; a test found running is stopped as `deactivated`. The post meta stays
+	 * as it is: the title stays until the owner chooses (Must never 3).
+	 */
+	private static function recount_and_stop(): void {
+		Store::recount();
+		$test = Tests::running();
+		if ( ! $test ) {
+			return;
+		}
+		$stopped = Tests::transition(
+			(int) $test['id'],
+			array( Tests::UNCONFIRMED, Tests::WAITING, Tests::MEASURING ),
+			array(
+				'state'       => Tests::STOPPED,
+				'stop_reason' => Tests::STOP_DEACTIVATED,
+				'finished_at' => Periods::now()->format( 'Y-m-d H:i:s' ),
+			)
+		);
+		if ( $stopped ) {
+			$title = (string) $test['test_title'];
+			Store::log( (int) $test['id'], (int) $test['post_id'], 'stopped', $title, $title, Tests::STOP_DEACTIVATED );
+		}
 	}
 
 	/**
