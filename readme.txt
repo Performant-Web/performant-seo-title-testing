@@ -23,8 +23,15 @@ Deleting the plugin also removes its data: its table of tests, its event log, it
 
 On a large network, run `wp performant-title cleanup --network` first: deleting the plugin cleans every site in one request, which can run out of time.
 
+== External services ==
+
+This plugin contacts Google Search Console only if you connect it with your own service-account key, and only when you ask: when you save the key, check a page for a test, and while a title test you started runs. It sends the address of the page being tested, the name of your Search Console property and the dates being compared, and gets back counts of clicks and impressions, average positions and the time Google last crawled the page. Nothing is sent to the plugin's authors.
+
+Google's privacy policy: https://policies.google.com/privacy
+
 == Changelog ==
 
 = 0.1.0 =
 * In development.
 * Deleting the plugin removes its data on every site, unless "Keep data" is ticked; the Google key is always deleted.
+* Adds suggested privacy-policy text (Settings → Privacy → Policy Guide) naming Google Search Console.

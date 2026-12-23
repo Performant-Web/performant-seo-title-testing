@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting;
 
+use Performant\SeoTitleTesting\Core\Privacy;
 use Performant\SeoTitleTesting\Title\Store;
 use WP_Site;
 
@@ -29,6 +30,19 @@ final class Lifecycle {
 	public static function register(): void {
 		add_action( 'wp_initialize_site', array( self::class, 'on_new_site' ), 900 );
 		add_action( 'wp_uninitialize_site', array( self::class, 'on_removed_site' ), 10 );
+		Privacy::register( 'Performant SEO Title Testing', array( self::class, 'privacy_text' ) );
+	}
+
+	/**
+	 * The privacy-policy text (SPEC §13): no personal data stored; Google Search Console the one outside service.
+	 */
+	public static function privacy_text(): string {
+		$paragraphs = array(
+			__( 'This plugin stores no personal data about your visitors or users. It records no user with a title test or a log entry.', 'performant-seo-title-testing' ),
+			__( "If you connect Google Search Console with your own service-account key, the site sends Google, when you save the key, check a page for a test, and while a title test you started runs: the address of the page being tested, the name of your Search Console property and the dates being compared. Google returns counts of clicks and impressions, average positions and the time it last crawled the page. See Google's privacy policy: https://policies.google.com/privacy.", 'performant-seo-title-testing' ),
+			__( "Nothing is sent to the plugin's authors.", 'performant-seo-title-testing' ),
+		);
+		return implode( "\n\n", $paragraphs );
 	}
 
 	/**
