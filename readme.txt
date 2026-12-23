@@ -13,7 +13,18 @@ Try a new SEO title on a page and compare its click-through rate before and afte
 
 Performant SEO Title Testing is in development and not yet released.
 
+== Frequently Asked Questions ==
+
+= What happens when I delete the plugin? =
+
+Deleting or deactivating the plugin removes its titles from your pages: each page goes back to the title your SEO plugin or WordPress gives it.
+
+Deleting the plugin also removes its data: its table of tests, its event log, its settings and the titles it stored. With "Keep data when the plugin is deleted" ticked, the tests, the event log and the stored titles stay, so they come back if you install the plugin again. Your Google key is deleted either way.
+
+On a large network, run `wp performant-title cleanup --network` first: deleting the plugin cleans every site in one request, which can run out of time.
+
 == Changelog ==
 
 = 0.1.0 =
 * In development.
+* Deleting the plugin removes its data on every site, unless "Keep data" is ticked; the Google key is always deleted.
