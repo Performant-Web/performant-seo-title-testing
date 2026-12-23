@@ -28,3 +28,4 @@ On a large network, run `wp performant-title cleanup --network` first: deleting 
 = 0.1.0 =
 * In development.
 * Deleting the plugin removes its data on every site, unless "Keep data" is ticked; the Google key is always deleted.
+* Adds suggested privacy-policy text (Settings → Privacy → Policy Guide) naming Google Search Console.
