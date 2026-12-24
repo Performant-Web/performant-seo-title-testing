@@ -8,6 +8,7 @@
 namespace Performant\SeoTitleTesting\Jobs;
 
 use Performant\SeoTitleTesting\Core\Jobs;
+use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
 use Performant\SeoTitleTesting\Title\Reader;
@@ -35,6 +36,7 @@ final class DailyJob {
 	 * The recurring event: with no running test remove the schedule, otherwise start a check.
 	 */
 	public static function scheduled(): void {
+		Lifecycle::catch_up();
 		if ( ! Tests::running() ) {
 			Jobs::unschedule( self::HOOK );
 			return;

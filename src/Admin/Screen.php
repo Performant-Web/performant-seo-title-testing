@@ -92,7 +92,12 @@ final class Screen {
 	 * Draw the screen.
 	 */
 	public static function render(): void {
+		Lifecycle::catch_up();
 		echo '<div class="wrap perftitle-wrap"><h1>' . esc_html__( 'SEO Title Testing', 'performant-seo-title-testing' ) . '</h1>';
+		if ( Lifecycle::cleaned() ) {
+			echo '<div class="notice notice-warning inline"><p>' . esc_html( Lifecycle::cleaned_text() ) . '</p></div></div>';
+			return;
+		}
 		self::render_body();
 		self::render_foot();
 		echo '</div>';

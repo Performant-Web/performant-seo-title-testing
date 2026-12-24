@@ -21,7 +21,7 @@ Deleting or deactivating the plugin removes its titles from your pages: each pag
 
 Deleting the plugin also removes its data: its table of tests, its event log, its settings and the titles it stored. With "Keep data when the plugin is deleted" ticked, the tests, the event log and the stored titles stay, so they come back if you install the plugin again. Your Google key is deleted either way.
 
-On a large network, run `wp performant-title cleanup --network` first: deleting the plugin cleans every site in one request, which can run out of time.
+On a large network, run `wp performant-title cleanup --network` first: deleting the plugin cleans every site in one request, which can run out of time. If it is interrupted, run it again: it picks up where it stopped.
 
 = How do I get help? =
 
