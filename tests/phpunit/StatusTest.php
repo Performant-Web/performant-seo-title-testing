@@ -66,6 +66,7 @@ class StatusTest extends WP_UnitTestCase {
 		global $wpdb;
 		$wpdb->query( 'DROP TEMPORARY TABLE IF EXISTS `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		Tests::forget();
 		Lifecycle::set_state( 'google_403', '2026-06-10 11:00:00' );
 		$header = $this->check( 'red', 'table' );
 		$this->assertStringStartsWith( "The plugin's table could not be created", $header['text'] );
@@ -111,6 +112,7 @@ class StatusTest extends WP_UnitTestCase {
 		$this->make( Tests::MEASURING, array( 'fail_count' => 2 ) );
 		$this->check( 'green', 'running' );
 		$GLOBALS['wpdb']->query( 'UPDATE `' . Lifecycle::table() . '` SET fail_count = 3, last_error = \'500\'' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		Tests::forget(); // A write behind the class's back.
 		$header = $this->check( 'amber', 'failing' );
 		$this->assertSame( 'The daily check has failed 3 times: 500', $header['text'] );
 	}

@@ -23,11 +23,32 @@ class TestsTest extends WP_UnitTestCase {
 		Periods::freeze( strtotime( '2026-06-15 12:00:00 UTC' ) );
 		Lifecycle::ensure();
 		$GLOBALS['wpdb']->query( 'DELETE FROM `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		Tests::forget();
 	}
 
 	public function tear_down() {
 		Periods::freeze( null );
 		parent::tear_down();
+	}
+
+	public function test_reads_are_kept_until_a_write() {
+		$id = $this->make();
+		$this->assertSame( array( Tests::UNCONFIRMED => 1 ), Tests::counts() );
+		$this->assertSame( $id, (int) Tests::running()['id'] );
+		$this->assertSame( $id, (int) Tests::open()['id'] );
+		Tests::update( $id, array( 'state' => Tests::MEASURING ) );
+		$this->assertSame( array( Tests::MEASURING => 1 ), Tests::counts() );
+		Tests::update(
+			$id,
+			array(
+				'state'   => Tests::STOPPED,
+				'verdict' => 'unclear',
+			)
+		);
+		$this->assertNull( Tests::running() );
+		$this->assertSame( array( 'unclear' => 1 ), Tests::verdict_counts() );
+		Tests::update( $id, array( 'decision' => Tests::KEPT ) );
+		$this->assertNull( Tests::open() );
 	}
 
 	private function make( array $fields = array() ): int {
@@ -146,6 +167,7 @@ class TestsTest extends WP_UnitTestCase {
 		global $wpdb;
 		$wpdb->query( 'DROP TEMPORARY TABLE IF EXISTS `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		Tests::forget();
 
 		$this->assertSame( 0, $this->make() );
 		$this->assertNull( Tests::get( 1 ) );

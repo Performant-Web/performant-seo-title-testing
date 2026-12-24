@@ -36,6 +36,13 @@ final class Tests {
 	private const DEFAULT_CAP = 500;
 
 	/**
+	 * Reads kept for this request; see memo().
+	 *
+	 * @var array<string, mixed>
+	 */
+	private static array $memo = array();
+
+	/**
 	 * Columns a caller may write.
 	 */
 	private const COLUMNS = array(
@@ -96,6 +103,7 @@ final class Tests {
 		$quiet = $wpdb->suppress_errors( true );
 		$done  = $wpdb->insert( Lifecycle::table(), $fields ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$id    = $done ? (int) $wpdb->insert_id : 0;
+		self::forget();
 		$wpdb->suppress_errors( $quiet );
 		return $id;
 	}
@@ -116,7 +124,7 @@ final class Tests {
 	 * @return array<string, mixed>|null
 	 */
 	public static function open(): ?array {
-		return self::row( "WHERE decision = '' ORDER BY id DESC" );
+		return self::memo( 'open', fn() => self::row( "WHERE decision = '' ORDER BY id DESC" ) );
 	}
 
 	/**
@@ -126,7 +134,7 @@ final class Tests {
 	 */
 	public static function running(): ?array {
 		$states = array( self::UNCONFIRMED, self::WAITING, self::MEASURING );
-		return self::row( 'WHERE state IN (' . self::placeholders( $states ) . ') ORDER BY id DESC', $states );
+		return self::memo( 'running', fn() => self::row( 'WHERE state IN (' . self::placeholders( $states ) . ') ORDER BY id DESC', $states ) );
 	}
 
 	/**
@@ -458,6 +466,15 @@ final class Tests {
 	 * @return array<string, int> State => count; states with no test are missing.
 	 */
 	public static function counts(): array {
+		return self::memo( 'counts', array( self::class, 'read_counts' ) );
+	}
+
+	/**
+	 * The query behind counts().
+	 *
+	 * @return array<string, int>
+	 */
+	private static function read_counts(): array {
 		global $wpdb;
 		$quiet = $wpdb->suppress_errors( true );
 		$rows  = $wpdb->get_results( 'SELECT state, COUNT(*) AS n FROM `' . esc_sql( Lifecycle::table() ) . '` GROUP BY state', ARRAY_A ); // phpcs:ignore WordPress.DB
@@ -475,6 +492,15 @@ final class Tests {
 	 * @return array<string, int> Verdict => count.
 	 */
 	public static function verdict_counts(): array {
+		return self::memo( 'verdicts', array( self::class, 'read_verdict_counts' ) );
+	}
+
+	/**
+	 * The query behind verdict_counts().
+	 *
+	 * @return array<string, int>
+	 */
+	private static function read_verdict_counts(): array {
 		global $wpdb;
 		$quiet = $wpdb->suppress_errors( true );
 		$rows  = $wpdb->get_results( 'SELECT verdict, COUNT(*) AS n FROM `' . esc_sql( Lifecycle::table() ) . "` WHERE verdict <> '' GROUP BY verdict", ARRAY_A ); // phpcs:ignore WordPress.DB
@@ -502,6 +528,28 @@ final class Tests {
 			$found[ (int) $row['prior_test_id'] ] = (int) $row['id'];
 		}
 		return $found;
+	}
+
+	/**
+	 * Read a value once per request: the screen's header, list and foot ask for the same few results.
+	 * Every write below calls forget(), so a read after a write is fresh.
+	 *
+	 * @param string   $key  Cache key.
+	 * @param callable $read Reads the value.
+	 * @return mixed
+	 */
+	public static function memo( string $key, callable $read ) {
+		if ( ! array_key_exists( $key, self::$memo ) ) {
+			self::$memo[ $key ] = $read();
+		}
+		return self::$memo[ $key ];
+	}
+
+	/**
+	 * Drop the per-request reads; for every write, and for code that changes the table another way.
+	 */
+	public static function forget(): void {
+		self::$memo = array();
 	}
 
 	/**
@@ -552,6 +600,7 @@ final class Tests {
 		$sql   = 'UPDATE `' . esc_sql( Lifecycle::table() ) . '` SET ' . implode( ', ', $sets ) . ' WHERE id = %d' . $guard;
 		$quiet = $wpdb->suppress_errors( true );
 		$done  = $wpdb->query( $wpdb->prepare( $sql, $params ) ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name and columns.
+		self::forget();
 		$wpdb->suppress_errors( $quiet );
 		return $done;
 	}
@@ -565,6 +614,7 @@ final class Tests {
 		global $wpdb;
 		$quiet = $wpdb->suppress_errors( true );
 		$done  = $wpdb->delete( Lifecycle::table(), array( 'id' => $id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		self::forget();
 		$wpdb->suppress_errors( $quiet );
 		return 1 === $done;
 	}

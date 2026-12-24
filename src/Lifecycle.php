@@ -156,6 +156,7 @@ final class Lifecycle {
 		global $wpdb;
 		switch_to_blog( (int) $site->blog_id );
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( self::table() ) . '`' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name.
+		Tests::forget();
 		restore_current_blog();
 	}
 
@@ -209,6 +210,7 @@ final class Lifecycle {
 		if ( ! $keep ) {
 			$quiet = $wpdb->suppress_errors( true );
 			$wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( self::table() ) . '`' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name.
+			Tests::forget();
 			$wpdb->suppress_errors( $quiet );
 			delete_post_meta_by_key( Store::META_KEY );
 		}
@@ -238,6 +240,13 @@ final class Lifecycle {
 	 * Whether this site's table can be read.
 	 */
 	public static function table_exists(): bool {
+		return Tests::memo( 'table ' . self::table(), array( self::class, 'probe_table' ) );
+	}
+
+	/**
+	 * The query behind table_exists(), run once a request (Tests::forget() clears it).
+	 */
+	public static function probe_table(): bool {
 		global $wpdb;
 		$quiet = $wpdb->suppress_errors( true );
 		// SHOW TABLES would miss the temporary tables the test suite uses.
@@ -268,6 +277,7 @@ final class Lifecycle {
 		$quiet = $wpdb->suppress_errors( true );
 		$wpdb->flush();
 		dbDelta( self::schema() );
+		Tests::forget();
 		$error = is_string( $wpdb->last_error ) ? $wpdb->last_error : '';
 		$wpdb->suppress_errors( $quiet );
 
