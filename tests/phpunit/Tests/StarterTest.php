@@ -257,6 +257,38 @@ class StarterTest extends WP_UnitTestCase {
 		$this->assertSame( '0', (string) Tests::get( $prior )['applied'] );
 	}
 
+	public function test_shop_page_refused_by_address_and_id() {
+		if ( ! function_exists( 'wc_get_page_id' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active' );
+		}
+		$shop = self::factory()->post->create( array( 'post_type' => 'page' ) );
+		update_option( 'woocommerce_shop_page_id', $shop );
+		foreach ( array( (string) $shop, get_permalink( $shop ) ) as $page ) {
+			$this->assertSame( 'perftitle_bad_page', $this->code( Starter::preview( $page ) ), $page );
+			$this->assertSame( 'perftitle_bad_page', $this->code( Starter::start( $page, 'T', 14 ) ), $page );
+		}
+		$this->assertSame( array(), $this->requests );
+		$this->assertNull( Tests::open() );
+	}
+
+	public function test_start_refuses_noindex_after_the_too_soon_window() {
+		$id = self::factory()->post->create();
+		Tests::create(
+			array(
+				'post_id'    => $id,
+				'decision'   => 'restored',
+				'state'      => 'stopped',
+				'started_at' => '2026-03-01 00:00:00',
+				'decided_at' => '2026-03-20 18:00:00',
+			)
+		);
+		// Past the window, so too-soon cannot be the reason: the refusal must come from reading the page.
+		Periods::freeze( strtotime( '2026-04-04 18:00:00 UTC' ) );
+		$this->bodies = array( '<title>A</title><meta name="robots" content="noindex">' );
+		$this->assertSame( 'perftitle_not_testable', $this->code( Starter::start( (string) $id, 'New', 14 ) ) );
+		$this->assertNull( Tests::open() );
+	}
+
 	public function test_full() {
 		add_filter( 'perftitle_max_tests', fn() => 1 );
 		$id = self::factory()->post->create();

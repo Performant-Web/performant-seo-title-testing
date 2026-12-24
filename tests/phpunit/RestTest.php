@@ -9,6 +9,7 @@ namespace Performant\SeoTitleTesting\Tests;
 
 use Performant\SeoTitleTesting\Google\Token;
 use Performant\SeoTitleTesting\Lifecycle;
+use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
 use WP_REST_Request;
 use WP_UnitTestCase;
@@ -33,6 +34,7 @@ class RestTest extends WP_UnitTestCase {
 		update_option( 'perftitle_google_key', 'k' );
 		update_option( 'perftitle_google_property', 'p' );
 		Token::cache( 'tok' );
+		Periods::freeze( strtotime( '2026-03-02 20:00:00 UTC' ) );
 		$this->hosts = array();
 		add_filter(
 			'pre_http_request',
@@ -52,6 +54,21 @@ class RestTest extends WP_UnitTestCase {
 			10,
 			3
 		);
+	}
+
+	public function tear_down() {
+		Periods::freeze( null );
+		parent::tear_down();
+	}
+
+	/**
+	 * Statements on our table, as the `query` filter sees them. Matched by the real table name, so a renamed
+	 * table makes the count zero and the caller's minimum fails instead of passing.
+	 *
+	 * @param string[] $log Every statement the request made.
+	 */
+	private function ours( array $log ): int {
+		return count( array_filter( $log, fn( $sql ) => str_contains( $sql, Lifecycle::table() ) ) );
 	}
 
 	private function call( string $route, string $page, string $title = '', int $days = 14 ) {
@@ -106,8 +123,9 @@ class RestTest extends WP_UnitTestCase {
 		$result = $this->call( '/tests', (string) $id, 'New', 14 );
 		$this->assertSame( 201, $result->get_status() );
 		// SPEC §10 counts the queries of ours: those on our table. WordPress's own post, meta and option queries are not ours.
-		$ours = array_filter( $log, fn( $sql ) => str_contains( $sql, 'perftitle_tests' ) );
-		$this->assertLessThanOrEqual( 12, count( $ours ), implode( "\n", $log ) );
+		$ours = $this->ours( $log );
+		$this->assertLessThanOrEqual( 12, $ours, implode( "\n", $log ) );
+		$this->assertGreaterThanOrEqual( 1, $ours, 'No statement matched the table; the count would pass for the wrong reason.' );
 		// The site, and Google once for the preview's numbers (SPEC §10).
 		$this->assertSame( array( wp_parse_url( home_url(), PHP_URL_HOST ), 'www.googleapis.com' ), array_values( array_unique( $this->hosts ) ) );
 		$this->assertSame( 1, count( array_keys( $this->hosts, 'www.googleapis.com', true ) ) );
@@ -169,8 +187,9 @@ class RestTest extends WP_UnitTestCase {
 			$this->assertSame( 200, $this->act( 'POST', $route )->get_status() );
 			remove_filter( 'query', $count );
 			// SPEC §10 counts the queries of ours: those on our table.
-			$ours = array_filter( $log, fn( $sql ) => str_contains( $sql, 'perftitle_tests' ) );
-			$this->assertLessThanOrEqual( 8, count( $ours ), implode( "\n", $log ) );
+			$ours = $this->ours( $log );
+			$this->assertLessThanOrEqual( 8, $ours, implode( "\n", $log ) );
+			$this->assertGreaterThanOrEqual( 1, $ours, 'No statement matched the table; the count would pass for the wrong reason.' );
 			$this->assertSame( array(), $this->hosts );
 		}
 	}
