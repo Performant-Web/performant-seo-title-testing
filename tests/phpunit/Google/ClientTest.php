@@ -214,6 +214,13 @@ class ClientTest extends WP_UnitTestCase {
 		$this->assertSame( 'notEquals', $this->sent['dimensionFilterGroups'][0]['filters'][0]['operator'] );
 	}
 
+	public function test_page_numbers_asks_for_final_data_only() {
+		$this->answers = array( array( 200, '{}' ) );
+		( new Client() )->page_numbers( 'sc-domain:a.test', 'https://a.test/p/' );
+		$this->assertSame( 'final', $this->sent['dataState'] );
+		$this->assertSame( 'web', $this->sent['type'] );
+	}
+
 	public function test_numbers_with_no_rows_are_zero_and_no_position() {
 		$this->answers = array( array( 200, '{}' ) );
 		$this->assertSame(

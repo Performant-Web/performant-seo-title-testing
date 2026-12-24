@@ -316,6 +316,7 @@ class StarterTest extends WP_UnitTestCase {
 		$this->assertSame( '2026-02-02', $this->google_body['startDate'] );
 		$this->assertSame( '2026-03-01', $this->google_body['endDate'] );
 		$this->assertSame( 'web', $this->google_body['type'] );
+		$this->assertSame( 'final', $this->google_body['dataState'] );
 		$filter = $this->google_body['dimensionFilterGroups'][0]['filters'][0];
 		$this->assertSame( array( 'page', 'equals', get_permalink( $id ) ), array( $filter['dimension'], $filter['operator'], $filter['expression'] ) );
 		$this->assertSame(
