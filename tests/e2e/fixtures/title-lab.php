@@ -13,6 +13,7 @@
  * - `stale`: the first request stores the page's HTML in the option; later requests get that copy
  *   until the meta is removed;
  * - `late-title`: an output buffer replaces the text of the first `<title>` with `Lab Late Title`;
+ * - option `token` (`issued`, `refused` or `timeout`): what oauth2.googleapis.com/token answers (no request leaves the site);
  * - option `now`: a UTC timestamp, given to Periods::freeze() so Pacific dates are fixed.
  *
  * @package Performant\SeoTitleTesting
@@ -119,4 +120,30 @@ add_action(
 		}
 	},
 	20 // After WordPress's canonical redirect, so a redirect is never the stored copy.
+);
+
+add_filter(
+	'pre_http_request',
+	static function ( $pre, $args, $url ) {
+		if ( 'https://oauth2.googleapis.com/token' !== $url ) {
+			return $pre;
+		}
+		$lab  = (array) get_option( 'perftitle_lab', array() );
+		$case = (string) ( $lab['token'] ?? 'issued' );
+		if ( 'timeout' === $case ) {
+			return new WP_Error( 'http_request_failed', 'Lab timeout' );
+		}
+		$refused = 'refused' === $case;
+		return array(
+			'headers'  => array(),
+			'body'     => $refused ? '{"error":"invalid_grant"}' : '{"access_token":"lab-token","expires_in":3599}',
+			'response' => array(
+				'code'    => $refused ? 400 : 200,
+				'message' => $refused ? 'Bad Request' : 'OK',
+			),
+			'cookies'  => array(),
+		);
+	},
+	10,
+	3
 );
