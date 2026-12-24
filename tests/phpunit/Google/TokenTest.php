@@ -218,6 +218,31 @@ class TokenTest extends WP_UnitTestCase {
 		$this->assertSame( 'Could not reach Google: 503', $result->get_error_message() );
 	}
 
+	public function test_no_key_stored_is_refused_without_a_request_or_warning(): void {
+		Credentials::delete();
+
+		$result = Token::get();
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'perftitle_key_rejected', $result->get_error_code() );
+		$this->assertCount( 0, $this->seen );
+	}
+
+	public function test_a_malformed_pem_is_refused_without_a_request_or_warning(): void {
+		Credentials::store(
+			array(
+				'client_email' => 'bot@example.iam.gserviceaccount.com',
+				'private_key'  => "-----BEGIN PRIVATE KEY-----\nnot-a-key\n-----END PRIVATE KEY-----\n",
+			)
+		);
+
+		$result = Token::get();
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'perftitle_key_rejected', $result->get_error_code() );
+		$this->assertCount( 0, $this->seen );
+	}
+
 	public function test_events_never_hold_the_key_the_jwt_or_the_token(): void {
 		Token::get();
 
