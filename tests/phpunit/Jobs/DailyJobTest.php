@@ -49,6 +49,13 @@ class DailyJobTest extends WP_UnitTestCase {
 	 */
 	private $hosts = array();
 
+	/**
+	 * Every address requested, cron included.
+	 *
+	 * @var string[]
+	 */
+	private $urls = array();
+
 	public function set_up() {
 		parent::set_up();
 		Lifecycle::ensure();
@@ -62,6 +69,7 @@ class DailyJobTest extends WP_UnitTestCase {
 		$this->timeout     = false;
 		$this->during_read = null;
 		$this->hosts       = array();
+		$this->urls        = array();
 		add_filter( 'pre_http_request', array( $this, 'fake_http' ), 10, 3 );
 	}
 
@@ -77,6 +85,7 @@ class DailyJobTest extends WP_UnitTestCase {
 	public function fake_http( $pre, $args, $url ) {
 		unset( $pre, $args );
 		$this->hosts[] = (string) wp_parse_url( $url, PHP_URL_HOST );
+		$this->urls[]  = $url;
 		if ( str_contains( $url, 'wp-cron.php' ) ) {
 			return new WP_Error( 'no', 'no cron spawn' );
 		}
@@ -133,6 +142,15 @@ class DailyJobTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * Requests made to the site's pages (wp-cron.php excluded): a stop by the page check must not fetch the page.
+	 *
+	 * @return string[]
+	 */
+	private function page_requests(): array {
+		return array_values( array_filter( $this->urls, fn( $url ) => ! str_contains( $url, 'wp-cron.php' ) ) );
+	}
+
 	private function log_actions( int $id ): array {
 		$out = array();
 		foreach ( array_reverse( Events::list( 'title_change', 1, 100 ) ) as $event ) {
@@ -180,26 +198,34 @@ class DailyJobTest extends WP_UnitTestCase {
 
 	public function test_trashed_post_is_page_gone_without_a_read() {
 		list( $id, $post ) = $this->make( Tests::WAITING );
+		$permalink         = get_permalink( $post );
 		wp_trash_post( $post );
 		$this->hosts = array();
+		$this->urls  = array();
 		$this->run_check();
 		$row = Tests::get( $id );
 		$this->assertSame( Tests::STOP_PAGE_GONE, $row['stop_reason'] );
 		$this->assertSame( array( 'applied', 'stopped' ), $this->log_actions( $id ) );
+		$this->assertNotContains( $permalink, $this->urls, 'The page must not be fetched.' );
+		$this->assertSame( array(), $this->page_requests() );
 		$this->assertNotContains( 'www.googleapis.com', $this->hosts );
 	}
 
 	public function test_changed_slug_is_url_changed() {
 		$this->set_permalink_structure( '/%postname%/' );
 		list( $id, $post ) = $this->make( Tests::WAITING );
+		$old_permalink     = get_permalink( $post );
 		wp_update_post(
 			array(
 				'ID'        => $post,
 				'post_name' => 'a-new-slug',
 			)
 		);
+		$this->urls = array();
 		$this->run_check();
 		$this->assertSame( Tests::STOP_URL_CHANGED, Tests::get( $id )['stop_reason'] );
+		$this->assertNotContains( $old_permalink, $this->urls, 'The page must not be fetched.' );
+		$this->assertSame( array(), $this->page_requests() );
 	}
 
 	public function test_timeout_counts_then_recovers() {
