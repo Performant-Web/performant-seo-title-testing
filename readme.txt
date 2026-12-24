@@ -27,7 +27,9 @@ On a large network, run `wp performant-title cleanup --network` first: deleting 
 
 This plugin contacts Google Search Console only if you connect it with your own service-account key, and only when you ask: when you save the key, check a page for a test, and while a title test you started runs. It sends the address of the page being tested, the name of your Search Console property and the dates being compared, and gets back counts of clicks and impressions, average positions and the time Google last crawled the page. Nothing is sent to the plugin's authors.
 
-Service hosts: oauth2.googleapis.com (to exchange your key for a short-lived access token) and www.googleapis.com (the Search Console API, which the access token is used with).
+Service hosts: oauth2.googleapis.com (to exchange your key for a short-lived access token), www.googleapis.com (the Search Console API: your properties, and clicks, impressions and positions) and searchconsole.googleapis.com (one inspection of the tested page while a test waits for Google to crawl it, which returns the crawl time and a link to Google's report). The page's address and the property's name are sent; the crawl time and the link are stored with the test.
+
+Google's terms of service: https://policies.google.com/terms
 
 Google's privacy policy: https://policies.google.com/privacy
 
