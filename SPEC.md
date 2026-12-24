@@ -351,6 +351,8 @@ No user is recorded. The plugin's whole event log (title changes, Google calls, 
 | green | a test is running | "Test running on <url>: <state as shown>" | the test finishes or stops |
 | grey | otherwise | "No test is running." (the F2 empty state when there has never been one) | — |
 
+`Status::header()` returns `colour`, `text`, `condition` (the line's slug above, e.g. `failing`), `test_id` (the test the line is about, or null) and `empty` (true only for the never-had-a-test text, which the screen prints with its days). `GET /status` answers with `check` and `header` holding only `colour` and `text`.
+
 - **Tests tab:** the New test form (F2); then the tests, newest first, 20 a page: page (the post's headline and URL), test title, state (with the stop reason), verdict, "On the page now" (`Test title`, `Original title`, or `Replaced by test #<n>` for a kept test whose `applied` is 0), started. Filter by state. A row opens its panel: the F4 line for its state, the result (F5) when finished, both titles, and the buttons Check now or Check title (running), Keep, Restore (F6), Delete (a test that can be deleted, §9; removes the row).
 - **Google tab:** F1.
 - **Log tab:** F7.
