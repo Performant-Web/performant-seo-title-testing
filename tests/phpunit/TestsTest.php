@@ -7,6 +7,8 @@
 
 namespace Performant\SeoTitleTesting\Tests;
 
+use Performant\SeoTitleTesting\Core\Jobs;
+use Performant\SeoTitleTesting\Jobs\DailyJob;
 use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
@@ -27,6 +29,9 @@ class TestsTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		Jobs::unschedule( DailyJob::HOOK );
+		delete_option( 'perftitle_jobs' );
+		delete_option( 'perftitle_lock_daily_check' );
 		Periods::freeze( null );
 		parent::tear_down();
 	}
@@ -312,6 +317,30 @@ class TestsTest extends WP_UnitTestCase {
 			Tests::delete( $id )
 		);
 		$this->assertNull( Tests::get( $id ) );
+	}
+
+	public function test_deleted_post_halts_a_running_check_and_leaves_the_meta() {
+		DailyJob::register();
+		$post = self::factory()->post->create();
+		Store::set( $post, 'New' );
+		$run = $this->make(
+			array(
+				'post_id' => $post,
+				'state'   => Tests::MEASURING,
+				'applied' => 1,
+			)
+		);
+		$this->assertTrue( DailyJob::start() );
+		Jobs::schedule_daily( DailyJob::HOOK );
+		$meta = get_post_meta( $post, Store::META_KEY, true );
+
+		// The post still exists, so the only thing that can change is the plugin's own halt.
+		Tests::on_deleted_post( $post );
+
+		$this->assertSame( Tests::STOPPED, Tests::get( $run )['state'] );
+		$this->assertFalse( Jobs::busy( DailyJob::JOB ) );
+		$this->assertFalse( wp_next_scheduled( DailyJob::HOOK ) );
+		$this->assertSame( $meta, get_post_meta( $post, Store::META_KEY, true ) );
 	}
 
 	public function test_deleted_post_stops_and_clears() {
