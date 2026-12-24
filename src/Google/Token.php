@@ -43,9 +43,18 @@ final class Token {
 			)
 		);
 		if ( ! is_wp_error( $token ) ) {
-			set_transient( self::TRANSIENT, $token, 55 * MINUTE_IN_SECONDS );
+			self::cache( $token );
 		}
 		return $token;
+	}
+
+	/**
+	 * Keep a token for 55 minutes.
+	 *
+	 * @param string $token Access token.
+	 */
+	public static function cache( string $token ): void {
+		set_transient( self::TRANSIENT, $token, 55 * MINUTE_IN_SECONDS );
 	}
 
 	/**
