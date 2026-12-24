@@ -190,4 +190,21 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'data-perftitle-copy="Kept title"', $html );
 		$this->assertStringNotContainsString( 'data-perftitle-action="keep"', $html );
 	}
+
+	public function test_status_header_appears_once_above_the_tabs() {
+		$id = $this->make( array( 'state' => 'waiting' ) );
+		foreach ( array( array(), array( 'tab' => 'google' ), array( 'test' => (string) $id ) ) as $get ) {
+			$_GET = $get;
+			$html = $this->render();
+			$this->assertSame( 1, substr_count( $html, 'data-perftitle-status=' ) );
+			$this->assertLessThan( strpos( $html, 'nav-tab-wrapper' ), strpos( $html, 'data-perftitle-status=' ) );
+		}
+	}
+
+	public function test_empty_state_text_appears_once() {
+		$GLOBALS['wpdb']->query( 'DELETE FROM `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		$html = $this->render();
+		$this->assertSame( 1, substr_count( $html, 'No tests yet.' ) );
+		$this->assertStringContainsString( 'data-perftitle-days', $html );
+	}
 }

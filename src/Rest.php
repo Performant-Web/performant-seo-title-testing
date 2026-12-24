@@ -189,7 +189,17 @@ final class Rest {
 	 * @return WP_REST_Response
 	 */
 	public static function status() {
-		return new WP_REST_Response( array( 'check' => DailyJob::status() ), 200 );
+		$header = Status::header();
+		return new WP_REST_Response(
+			array(
+				'check'  => DailyJob::status(),
+				'header' => array(
+					'colour' => $header['colour'],
+					'text'   => $header['text'],
+				),
+			),
+			200
+		);
 	}
 
 	/**

@@ -8,6 +8,7 @@
 namespace Performant\SeoTitleTesting\Admin;
 
 use Performant\SeoTitleTesting\Periods;
+use Performant\SeoTitleTesting\Status;
 use Performant\SeoTitleTesting\Tests;
 use Performant\SeoTitleTesting\Verdict;
 
@@ -64,13 +65,7 @@ final class Panel {
 		if ( Tests::UNCONFIRMED === $row['state'] ) {
 			printf(
 				'<p>%s</p>',
-				esc_html(
-					sprintf(
-						/* translators: %s: the title the page shows now. */
-						__( "The page still shows '%s'. Either a page cache is serving an old copy (clear the cache for this page), or the theme or another plugin sets the title after this plugin does. Press Check title when it is fixed, or Restore to give up.", 'performant-seo-title-testing' ),
-						(string) $row['found_title']
-					)
-				)
+				esc_html( Status::unconfirmed_text( (string) $row['found_title'] ) )
 			);
 		} elseif ( Tests::WAITING === $row['state'] ) {
 			self::waiting_line( $row );

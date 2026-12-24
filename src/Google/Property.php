@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting\Google;
 
+use Performant\SeoTitleTesting\Jobs\Measure;
 use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
@@ -124,6 +125,8 @@ final class Property {
 		delete_option( self::PROPERTY_OPTION );
 		Token::forget();
 		Lifecycle::set_state( self::STEP4, null );
+		Lifecycle::set_state( Client::STATE_403, null );
+		Lifecycle::set_state( Measure::LIMIT, null );
 
 		$test = Tests::running();
 		if ( ! $test ) {

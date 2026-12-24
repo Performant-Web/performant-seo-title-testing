@@ -225,8 +225,13 @@ class RestGoogleTest extends WP_UnitTestCase {
 			)
 		);
 		delete_option( 'perftitle_events' );
+		Lifecycle::set_state( 'google_403', '2026-06-10 11:00:00' );
+		Lifecycle::set_state( 'google_429', '2026-06-10 11:00:00' );
 
 		$response = $this->call( 'DELETE', 'key' );
+		$state    = (string) get_option( Lifecycle::STATE_OPTION );
+		$this->assertStringNotContainsString( 'google_403', $state );
+		$this->assertStringNotContainsString( 'google_429', $state );
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( $id, $response->get_data()['stopped'] );
 		$this->assertFalse( get_option( 'perftitle_google_key' ) );

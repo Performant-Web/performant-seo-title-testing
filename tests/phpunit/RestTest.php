@@ -215,7 +215,16 @@ class RestTest extends WP_UnitTestCase {
 		$this->assertSame( 409, $busy->get_status() );
 		$this->assertSame( 'perftitle_busy', $busy->as_error()->get_error_code() );
 		$this->assertSame( array( 'cancelled' => true ), $this->act( 'POST', '/check/cancel' )->get_data() );
-		$this->assertFalse( $this->act( 'GET', '/status' )->get_data()['check']['running'] );
+		$data = $this->act( 'GET', '/status' )->get_data();
+		$this->assertFalse( $data['check']['running'] );
+		$header = \Performant\SeoTitleTesting\Status::header();
+		$this->assertSame(
+			array(
+				'colour' => $header['colour'],
+				'text'   => $header['text'],
+			),
+			$data['header']
+		);
 		delete_option( 'perftitle_jobs' );
 	}
 }

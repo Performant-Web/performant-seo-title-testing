@@ -12,6 +12,7 @@ use Performant\SeoTitleTesting\Google\Credentials;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Plugin;
+use Performant\SeoTitleTesting\Status;
 use Performant\SeoTitleTesting\Tests;
 
 /**
@@ -92,11 +93,10 @@ final class Screen {
 	 */
 	public static function render(): void {
 		echo '<div class="wrap perftitle-wrap"><h1>' . esc_html__( 'SEO Title Testing', 'performant-seo-title-testing' ) . '</h1>';
-		if ( ! Lifecycle::ensure() ) {
-			printf(
-				'<div class="notice notice-error inline" data-perftitle-notice><p>%s</p></div></div>',
-				esc_html( Lifecycle::table_error_text() )
-			);
+		$ensured = Lifecycle::ensure();
+		self::render_status();
+		if ( ! $ensured ) {
+			echo '</div>';
 			return;
 		}
 		$tab = self::tab();
@@ -119,6 +119,52 @@ final class Screen {
 			self::render_list();
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * The status header (F8), above the tabs: WordPress's own notice, one line.
+	 */
+	private static function render_status(): void {
+		$header  = Status::header();
+		$classes = array(
+			'red'   => 'notice-error',
+			'amber' => 'notice-warning',
+			'green' => 'notice-success',
+			'grey'  => '',
+		);
+		$text    = $header['empty']
+			? wp_kses( Status::empty_text( '<span data-perftitle-days>14</span>' ), array( 'span' => array( 'data-perftitle-days' => true ) ) )
+			: esc_html( $header['text'] );
+		printf(
+			'<div class="notice %1$s inline" data-perftitle-status="%2$s"><p>%3$s</p>%4$s</div>',
+			esc_attr( $classes[ $header['colour'] ] ?? '' ),
+			esc_attr( $header['condition'] ),
+			$text, // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped above.
+			self::status_action( $header ) // phpcs:ignore WordPress.Security.EscapeOutput -- Built with esc_*.
+		);
+	}
+
+	/**
+	 * The link or button that goes with a status line, or an empty string.
+	 *
+	 * @param array<string, mixed> $header Status::header().
+	 */
+	private static function status_action( array $header ): string {
+		switch ( $header['condition'] ) {
+			case 'google-403':
+				return sprintf( '<p><a href="%s">%s</a></p>', esc_url( self::url( array( 'tab' => 'google' ) ) ), esc_html__( 'Open the Google tab', 'performant-seo-title-testing' ) );
+			case 'stopped':
+			case 'finished':
+				return sprintf( '<p><a href="%s">%s</a></p>', esc_url( self::url( array( 'test' => (int) $header['test_id'] ) ) ), esc_html__( 'Open the test', 'performant-seo-title-testing' ) );
+			case 'failing':
+				return sprintf(
+					'<p><button type="button" class="button" data-perftitle-check>%s</button> <span data-perftitle-checking hidden>%s <button type="button" class="button-link" data-perftitle-cancel>%s</button></span></p><div class="perftitle-error" data-perftitle-notice hidden><p></p></div>',
+					esc_html__( 'Check now', 'performant-seo-title-testing' ),
+					esc_html__( 'Checking…', 'performant-seo-title-testing' ),
+					esc_html__( 'Cancel', 'performant-seo-title-testing' )
+				);
+		}
+		return '';
 	}
 
 	/**
@@ -200,19 +246,6 @@ final class Screen {
 	private static function render_list(): void {
 		$table = new TestsTable();
 		$table->prepare_items();
-		if ( ! $table->has_any() ) {
-			printf(
-				'<p>%s</p>',
-				wp_kses(
-					sprintf(
-						/* translators: %s: the number of days, in a span the form updates. */
-						__( "No tests yet. A test changes one page's title, waits for Google to re-read the page, then compares %1\$s days of Search Console numbers with the %1\$s days before.", 'performant-seo-title-testing' ),
-						'<span data-perftitle-days>14</span>'
-					),
-					array( 'span' => array( 'data-perftitle-days' => true ) )
-				)
-			);
-		}
 		self::render_form();
 		if ( $table->has_any() ) {
 			$table->views();
