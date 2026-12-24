@@ -235,7 +235,7 @@ final class Verdict {
 	 *
 	 * @param string $ymd The date.
 	 */
-	private static function date( string $ymd ): string {
+	public static function date( string $ymd ): string {
 		$utc = new DateTimeZone( 'UTC' );
 		return (string) wp_date( get_option( 'date_format' ), ( new DateTimeImmutable( $ymd . ' 12:00:00', $utc ) )->getTimestamp(), $utc );
 	}

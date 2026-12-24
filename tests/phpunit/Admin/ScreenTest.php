@@ -128,6 +128,14 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/data-colname="On the page now">Test title/', $html );
 	}
 
+	public function test_verdict_column_shows_the_label() {
+		$this->make( array( 'verdict' => 'higher' ) );
+		$this->make( array( 'url' => 'https://example.org/b/' ) );
+		$html = $this->render();
+		$this->assertStringContainsString( 'data-colname="Verdict">Higher click-through rate with the test title', $html );
+		$this->assertStringContainsString( 'data-colname="Verdict">—', $html );
+	}
+
 	public function test_query_budget_with_25_rows() {
 		for ( $i = 1; $i <= 25; $i++ ) {
 			$this->make(

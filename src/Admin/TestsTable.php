@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use Performant\SeoTitleTesting\Tests;
+use Performant\SeoTitleTesting\Verdict;
 use WP_List_Table;
 
 if ( ! class_exists( 'WP_List_Table' ) ) {
@@ -176,12 +177,12 @@ final class TestsTable extends WP_List_Table {
 	}
 
 	/**
-	 * The verdict's label; none until milestone 3.
+	 * The verdict's label.
 	 *
 	 * @param array<string, mixed> $item A test row.
 	 */
 	protected function column_verdict( $item ): string {
-		return '' === (string) $item['verdict'] ? '—' : esc_html( (string) $item['verdict'] );
+		return '' === (string) $item['verdict'] ? '—' : esc_html( Verdict::label( (string) $item['verdict'] ) );
 	}
 
 	/**

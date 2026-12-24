@@ -222,6 +222,48 @@
 		} );
 	}
 
+	// Check now / Check title (F4): start the run, poll /status every 2 seconds, reload when it ends.
+	function initCheck( button ) {
+		const wrap = button.parentNode;
+		const progress = wrap.querySelector( '[data-perftitle-checking]' );
+		const cancel = wrap.querySelector( '[data-perftitle-cancel]' );
+		const box = wrap.nextElementSibling;
+		const reload = () => window.location.reload();
+		const show = ( running ) => {
+			button.disabled = running;
+			progress.hidden = ! running;
+		};
+		function poll() {
+			api( { path: NS + '/status' } )
+				.then( function ( result ) {
+					if ( result.check && result.check.running ) {
+						window.setTimeout( poll, 2000 );
+					} else {
+						reload();
+					}
+				} )
+				.catch( ( error ) => {
+					show( false );
+					showError( box, error );
+				} );
+		}
+		button.addEventListener( 'click', function () {
+			showError( box, null );
+			show( true );
+			post( '/check', {} )
+				.then( poll )
+				.catch( ( error ) => {
+					show( false );
+					showError( box, error );
+				} );
+		} );
+		cancel.addEventListener( 'click', function () {
+			post( '/check/cancel', {} )
+				.then( reload )
+				.catch( ( error ) => showError( box, error ) );
+		} );
+	}
+
 	// The Google tab (F1): Connect, the pick, Retry and Disconnect. Each success reloads the tab.
 	function initGoogle( root ) {
 		const field = ( selector ) => root.querySelector( selector );
@@ -328,6 +370,9 @@
 		document
 			.querySelectorAll( '[data-perftitle-action]' )
 			.forEach( initAction );
+		document
+			.querySelectorAll( '[data-perftitle-check]' )
+			.forEach( initCheck );
 		document
 			.querySelectorAll( '[data-perftitle-copy]' )
 			.forEach( function ( button ) {
