@@ -89,7 +89,7 @@ final class Credentials {
 	 * Whether PHP can sign the token request. Filter `perftitle_openssl_available` lets a test or a host say no.
 	 */
 	public static function openssl_available(): bool {
-		return (bool) apply_filters( 'perftitle_openssl_available', function_exists( 'openssl_sign' ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
+		return (bool) apply_filters( 'perftitle_openssl_available', function_exists( 'openssl_sign' ) );
 	}
 
 	/**
