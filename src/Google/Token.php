@@ -128,14 +128,25 @@ final class Token {
 
 		$payload = self::encode( (string) wp_json_encode( $header ) ) . '.' . self::encode( (string) wp_json_encode( $claims ) );
 
+		// openssl_sign() warns on a key it cannot read, so check the key first.
+		if ( ! Credentials::openssl_available() || false === openssl_pkey_get_private( $private_key ) ) {
+			return self::rejected();
+		}
 		$signature = '';
-		if ( ! Credentials::openssl_available() || ! openssl_sign( $payload, $signature, $private_key, OPENSSL_ALGO_SHA256 ) ) {
-			return new WP_Error(
-				'perftitle_key_rejected',
-				__( 'Google rejected this key (it may have been deleted or disabled)', 'performant-seo-title-testing' )
-			);
+		if ( ! openssl_sign( $payload, $signature, $private_key, OPENSSL_ALGO_SHA256 ) ) {
+			return self::rejected();
 		}
 		return $payload . '.' . self::encode( $signature );
+	}
+
+	/**
+	 * The "Google rejected this key" error. The same text whatever the reason.
+	 */
+	private static function rejected(): WP_Error {
+		return new WP_Error(
+			'perftitle_key_rejected',
+			__( 'Google rejected this key (it may have been deleted or disabled)', 'performant-seo-title-testing' )
+		);
 	}
 
 	/**
