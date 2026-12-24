@@ -107,6 +107,7 @@ class ChangeLogTest extends WP_UnitTestCase {
 			array(
 				'role'       => 'administrator',
 				'user_login' => 'secretlogin',
+				'user_email' => 'secretlogin@example.org',
 			)
 		);
 		Store::log( 7, 1, 'kept', 'T', 'T' );
@@ -115,6 +116,9 @@ class ChangeLogTest extends WP_UnitTestCase {
 		$html = explode( 'data-perftitle-foot', $this->render() )[0];
 
 		$this->assertStringNotContainsString( 'secretlogin', $html );
-		$this->assertStringNotContainsString( (string) $user, $html );
+		// Not the user's ID: it is an auto-increment number that, depending on how many users earlier
+		// runs created, equals a digit the page holds anyway ("#7", "24" in a date), so it flaked.
+		$this->assertStringNotContainsString( 'user-' . $user, $html );
+		$this->assertStringNotContainsString( 'user_id', $html );
 	}
 }
