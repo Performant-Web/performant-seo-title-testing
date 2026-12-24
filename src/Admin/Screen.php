@@ -93,22 +93,28 @@ final class Screen {
 	 */
 	public static function render(): void {
 		echo '<div class="wrap perftitle-wrap"><h1>' . esc_html__( 'SEO Title Testing', 'performant-seo-title-testing' ) . '</h1>';
+		self::render_body();
+		self::render_foot();
+		echo '</div>';
+	}
+
+	/**
+	 * The status header, the tabs and the tab's content.
+	 */
+	private static function render_body(): void {
 		$ensured = Lifecycle::ensure();
 		self::render_status();
 		if ( ! $ensured ) {
-			echo '</div>';
 			return;
 		}
 		$tab = self::tab();
 		self::render_tabs( $tab );
 		if ( 'google' === $tab ) {
 			self::render_google();
-			echo '</div>';
 			return;
 		}
 		if ( 'log' === $tab ) {
 			self::render_log();
-			echo '</div>';
 			return;
 		}
 		$id  = isset( $_GET['test'] ) ? absint( $_GET['test'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A read-only view.
@@ -118,7 +124,29 @@ final class Screen {
 		} else {
 			self::render_list();
 		}
-		echo '</div>';
+	}
+
+	/**
+	 * The foot of every tab: the Keep data box and Copy diagnostics (F8, CORE C8). Works without JavaScript but for saving the box.
+	 */
+	private static function render_foot(): void {
+		?>
+		<hr>
+		<div class="perftitle-foot" data-perftitle-foot>
+			<p>
+				<label><input type="checkbox" data-perftitle-keep <?php checked( '1', (string) get_option( Lifecycle::KEEP_DATA_OPTION, '0' ) ); ?>> <?php esc_html_e( 'Keep data when the plugin is deleted', 'performant-seo-title-testing' ); ?></label>
+				<span data-perftitle-saved hidden><?php esc_html_e( 'Saved.', 'performant-seo-title-testing' ); ?></span>
+			</p>
+			<p class="description"><?php esc_html_e( 'Deleting or deactivating the plugin removes its titles from your pages: each page goes back to the title your SEO plugin or WordPress gives it', 'performant-seo-title-testing' ); ?></p>
+			<div class="notice notice-error inline" data-perftitle-foot-notice hidden><p></p></div>
+			<h2><?php esc_html_e( 'Copy diagnostics', 'performant-seo-title-testing' ); ?></h2>
+			<p>
+				<label class="screen-reader-text" for="perftitle-diagnostics"><?php esc_html_e( 'Diagnostics', 'performant-seo-title-testing' ); ?></label>
+				<textarea id="perftitle-diagnostics" class="large-text code" rows="12" readonly><?php echo esc_textarea( Status::diagnostics_text() ); ?></textarea>
+			</p>
+			<p><button type="button" class="button" data-perftitle-copy-field="perftitle-diagnostics"><?php esc_html_e( 'Copy', 'performant-seo-title-testing' ); ?></button></p>
+		</div>
+		<?php
 	}
 
 	/**

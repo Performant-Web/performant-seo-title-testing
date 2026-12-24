@@ -456,6 +456,23 @@ final class Tests {
 	}
 
 	/**
+	 * How many tests have each verdict, in one query. Tests with no verdict yet are not counted.
+	 *
+	 * @return array<string, int> Verdict => count.
+	 */
+	public static function verdict_counts(): array {
+		global $wpdb;
+		$quiet = $wpdb->suppress_errors( true );
+		$rows  = $wpdb->get_results( 'SELECT verdict, COUNT(*) AS n FROM `' . esc_sql( Lifecycle::table() ) . "` WHERE verdict <> '' GROUP BY verdict", ARRAY_A ); // phpcs:ignore WordPress.DB
+		$wpdb->suppress_errors( $quiet );
+		$counts = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$counts[ (string) $row['verdict'] ] = (int) $row['n'];
+		}
+		return $counts;
+	}
+
+	/**
 	 * The test that replaced each given test: the first later test naming it as `prior_test_id`.
 	 *
 	 * @param int[] $ids Test ids.

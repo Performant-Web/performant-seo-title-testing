@@ -95,7 +95,7 @@ class GoogleTabTest extends WP_UnitTestCase {
 
 	private function assert_no_upload( string $html ): void {
 		$this->assertStringNotContainsString( 'type="file"', $html );
-		$this->assertStringNotContainsString( '<textarea', $html );
+		$this->assertStringNotContainsString( '<textarea id="perftitle-key"', $html );
 		$this->assertStringNotContainsString( 'data-perftitle-connect', $html );
 	}
 

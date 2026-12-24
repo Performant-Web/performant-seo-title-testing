@@ -227,4 +227,32 @@ class RestTest extends WP_UnitTestCase {
 		);
 		delete_option( 'perftitle_jobs' );
 	}
+
+	private function settings( $value ) {
+		$request = new WP_REST_Request( 'POST', '/performant-title/v1/settings' );
+		$request->set_body_params( array( 'keep_data' => $value ) );
+		return rest_do_request( $request );
+	}
+
+	public function test_settings_stores_keep_data_without_autoload() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		delete_option( 'perftitle_keep_data' );
+		$response = $this->settings( true );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'keep_data' => true ), $response->get_data() );
+		$this->assertSame( '1', get_option( 'perftitle_keep_data' ) );
+		global $wpdb;
+		$this->assertSame( 'off', $wpdb->get_var( "SELECT autoload FROM {$wpdb->options} WHERE option_name = 'perftitle_keep_data'" ) ); // phpcs:ignore WordPress.DB
+		$this->assertSame( array( 'keep_data' => false ), $this->settings( false )->get_data() );
+		$this->assertSame( '0', get_option( 'perftitle_keep_data' ) );
+	}
+
+	public function test_settings_refuses_a_string_a_visitor_and_a_subscriber() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( 400, $this->settings( 'maybe' )->get_status() );
+		wp_set_current_user( 0 );
+		$this->assertSame( 401, $this->settings( true )->get_status() );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( 403, $this->settings( true )->get_status() );
+	}
 }

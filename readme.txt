@@ -23,6 +23,10 @@ Deleting the plugin also removes its data: its table of tests, its event log, it
 
 On a large network, run `wp performant-title cleanup --network` first: deleting the plugin cleans every site in one request, which can run out of time.
 
+= How do I get help? =
+
+Open Tools → SEO Title Testing, press Copy under Copy diagnostics and paste the block in the support forum. It holds versions and counts, never your Google key, your pages' addresses or titles.
+
 == External services ==
 
 This plugin contacts Google Search Console only if you connect it with your own service-account key, and only when you ask: when you save the key, check a page for a test, and while a title test you started runs. It sends the address of the page being tested, the name of your Search Console property and the dates being compared, and gets back counts of clicks and impressions, average positions and the time Google last crawled the page. Nothing is sent to the plugin's authors.

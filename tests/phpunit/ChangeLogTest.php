@@ -111,7 +111,8 @@ class ChangeLogTest extends WP_UnitTestCase {
 		);
 		Store::log( 7, 1, 'kept', 'T', 'T' );
 
-		$html = $this->render();
+		// The foot's diagnostics hold numbers of their own, so look at the table only.
+		$html = explode( 'data-perftitle-foot', $this->render() )[0];
 
 		$this->assertStringNotContainsString( 'secretlogin', $html );
 		$this->assertStringNotContainsString( (string) $user, $html );

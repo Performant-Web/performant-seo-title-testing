@@ -153,9 +153,9 @@ class ScreenTest extends WP_UnitTestCase {
 				return $sql;
 			}
 		);
-		$this->render();
+		$this->render(); // The foot's diagnostics add a fixed number of queries, none per row.
 		$ours = array_filter( $log, fn( $sql ) => str_contains( $sql, 'perftitle_tests' ) );
-		$this->assertLessThanOrEqual( 8, count( $ours ), implode( "\n", $ours ) );
+		$this->assertLessThanOrEqual( 16, count( $ours ), implode( "\n", $ours ) );
 	}
 
 	public function test_not_connected_replaces_start() {
@@ -206,5 +206,24 @@ class ScreenTest extends WP_UnitTestCase {
 		$html = $this->render();
 		$this->assertSame( 1, substr_count( $html, 'No tests yet.' ) );
 		$this->assertStringContainsString( 'data-perftitle-days', $html );
+	}
+
+	public function test_foot_on_every_tab() {
+		$id = $this->make();
+		foreach ( array( array(), array( 'tab' => 'google' ), array( 'tab' => 'log' ), array( 'test' => $id ) ) as $get ) {
+			$_GET = $get;
+			$html = $this->render();
+			$this->assertStringContainsString( 'Keep data when the plugin is deleted', $html );
+			$this->assertStringContainsString( 'each page goes back to the title your SEO plugin or WordPress gives it', $html );
+			$this->assertSame( 1, substr_count( $html, 'data-perftitle-foot>' ) );
+			$this->assertTrue( (bool) preg_match( '#<textarea id="perftitle-diagnostics"[^>]*>(.*?)</textarea>#s', $html, $m ) );
+			$this->assertSame( esc_textarea( \Performant\SeoTitleTesting\Status::diagnostics_text() ), $m[1] );
+		}
+	}
+
+	public function test_keep_box_follows_the_option() {
+		$this->assertDoesNotMatchRegularExpression( '/data-perftitle-keep\s+checked/', $this->render() );
+		update_option( 'perftitle_keep_data', '1', false );
+		$this->assertMatchesRegularExpression( '/data-perftitle-keep\s+checked/', $this->render() );
 	}
 }

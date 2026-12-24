@@ -41,6 +41,9 @@ final class Plugin {
 		Jobs\DailyJob::register();
 		Rest::register();
 		Admin\Screen::register();
+		if ( is_admin() ) {
+			add_filter( 'debug_information', array( Status::class, 'site_health' ) );
+		}
 		add_action( 'deleted_post', array( Tests::class, 'on_deleted_post' ) );
 
 		/**

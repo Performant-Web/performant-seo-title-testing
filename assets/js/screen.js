@@ -358,7 +358,43 @@
 		}
 	}
 
+	function initFoot( box ) {
+		const saved = document.querySelector( '[data-perftitle-saved]' );
+		const notice = document.querySelector( '[data-perftitle-foot-notice]' );
+		box.addEventListener( 'change', function () {
+			showError( notice, null );
+			saved.hidden = true;
+			api( {
+				path: NS + '/settings',
+				method: 'POST',
+				data: { keep_data: box.checked },
+			} ).then(
+				function () {
+					saved.hidden = false;
+				},
+				function ( error ) {
+					showError( notice, error );
+				}
+			);
+		} );
+	}
+
 	document.addEventListener( 'DOMContentLoaded', function () {
+		const keep = document.querySelector( '[data-perftitle-keep]' );
+		if ( keep && api ) {
+			initFoot( keep );
+		}
+		document
+			.querySelectorAll( '[data-perftitle-copy-field]' )
+			.forEach( function ( button ) {
+				button.addEventListener( 'click', function () {
+					const field = document.getElementById(
+						button.getAttribute( 'data-perftitle-copy-field' )
+					);
+					field.select();
+					copyText( field.value, button );
+				} );
+			} );
 		const google = document.querySelector( '[data-perftitle-google]' );
 		if ( google && api ) {
 			initGoogle( google );

@@ -74,6 +74,21 @@ final class Rest {
 		);
 		self::google_routes();
 		self::check_routes();
+		register_rest_route(
+			self::NAMESPACE,
+			'/settings',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( self::class, 'settings' ),
+				'permission_callback' => array( self::class, 'allowed' ),
+				'args'                => array(
+					'keep_data' => array(
+						'type'     => 'boolean',
+						'required' => true,
+					),
+				),
+			)
+		);
 		$id = array(
 			'type'              => 'integer',
 			'sanitize_callback' => 'absint',
@@ -200,6 +215,22 @@ final class Rest {
 			),
 			200
 		);
+	}
+
+	/**
+	 * POST /settings: the Keep data switch, stored as '1' or '0', never autoloaded.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response
+	 */
+	public static function settings( WP_REST_Request $request ) {
+		$keep = (bool) $request['keep_data'];
+		if ( false === get_option( Lifecycle::KEEP_DATA_OPTION, false ) ) {
+			add_option( Lifecycle::KEEP_DATA_OPTION, $keep ? '1' : '0', '', false );
+		} else {
+			update_option( Lifecycle::KEEP_DATA_OPTION, $keep ? '1' : '0', false );
+		}
+		return new WP_REST_Response( array( 'keep_data' => $keep ), 200 );
 	}
 
 	/**
