@@ -204,10 +204,10 @@ class DailyJobTest extends WP_UnitTestCase {
 
 	public function test_timeout_counts_then_recovers() {
 		$this->timeout = true;
-		list( $id )    = $this->make( Tests::WAITING );
+		list( $id )    = $this->make( Tests::UNCONFIRMED );
 		$this->run_check();
 		$row = Tests::get( $id );
-		$this->assertSame( Tests::WAITING, $row['state'] );
+		$this->assertSame( Tests::UNCONFIRMED, $row['state'] );
 		$this->assertSame( 1, (int) $row['fail_count'] );
 		$this->assertStringContainsString( 'timed out', $row['last_error'] );
 		$this->assertNotEmpty( $row['last_checked'] );

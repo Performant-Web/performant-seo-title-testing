@@ -1,6 +1,6 @@
 <?php
 /**
- * The daily check (SPEC F4): steps 1 (page) and 2 (title) on the job runner.
+ * The daily check (SPEC F4): steps 1 (page) and 2 (title) on the job runner; `Measure` does 3 to 6.
  *
  * @package Performant\SeoTitleTesting
  */
@@ -122,7 +122,13 @@ final class DailyJob {
 			$progress['done'] = false;
 			return $progress;
 		}
-		self::title_step( $progress, $test );
+		if ( $step >= Measure::CRAWL ) {
+			return Measure::step( $progress, $test );
+		}
+		if ( self::title_step( $progress, $test ) && in_array( $test['state'], array( Tests::WAITING, Tests::MEASURING ), true ) ) {
+			$progress['step'] = Measure::CRAWL;
+			$progress['done'] = false;
+		}
 		return $progress;
 	}
 
@@ -131,8 +137,9 @@ final class DailyJob {
 	 *
 	 * @param array<string, mixed> $progress Progress.
 	 * @param array<string, mixed> $test     The row.
+	 * @return bool Whether the page still shows the test title.
 	 */
-	private static function title_step( array $progress, array $test ): void {
+	private static function title_step( array $progress, array $test ): bool {
 		$read = Reader::read( (int) $test['post_id'] );
 		if ( is_wp_error( $read ) ) {
 			self::write(
@@ -143,7 +150,7 @@ final class DailyJob {
 					'last_checked' => self::now(),
 				)
 			);
-			return;
+			return false;
 		}
 		$ok = array(
 			'fail_count'   => 0,
@@ -151,20 +158,23 @@ final class DailyJob {
 			'last_checked' => self::now(),
 		);
 		if ( Reader::same( $read['title'], (string) $test['test_title'] ) ) {
-			$fields = $ok + array( 'found_title' => null );
+			// A running test carries on to Google's steps, which settle `fail_count` and `last_checked`.
+			$fields                = Tests::UNCONFIRMED === $test['state'] ? $ok : array();
+			$fields['found_title'] = null;
 			if ( Tests::UNCONFIRMED === $test['state'] ) {
 				$fields['state']   = Tests::WAITING;
 				$fields['seen_at'] = self::now();
 			}
 			self::write( $progress, $fields );
-			return;
+			return true;
 		}
 		$ok['found_title'] = mb_substr( $read['title'], 0, 1000 );
 		if ( Tests::UNCONFIRMED === $test['state'] ) {
 			self::write( $progress, $ok );
-			return;
+			return false;
 		}
 		self::stop( $progress, $test, Tests::STOP_TITLE_LOST, array( 'found_title' => $ok['found_title'] ) );
+		return false;
 	}
 
 	/**

@@ -329,6 +329,7 @@ final class Rest {
 		if ( ! Lifecycle::ensure() ) {
 			return self::no_table();
 		}
+		DailyJob::halt(); // A run under way gives way before the row is written (F1).
 		$stopped = Property::disconnect();
 		return new WP_REST_Response(
 			array(
