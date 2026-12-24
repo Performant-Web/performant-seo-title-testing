@@ -7,6 +7,9 @@
 
 namespace Performant\SeoTitleTesting;
 
+use Performant\SeoTitleTesting\Google\Credentials;
+use Performant\SeoTitleTesting\Google\Property;
+use Performant\SeoTitleTesting\Google\Token;
 use Performant\SeoTitleTesting\Tests\Starter;
 use WP_Error;
 use WP_REST_Request;
@@ -68,6 +71,7 @@ final class Rest {
 				),
 			)
 		);
+		self::google_routes();
 		$id = array(
 			'type'              => 'integer',
 			'sanitize_callback' => 'absint',
@@ -94,6 +98,40 @@ final class Rest {
 				'args'                => array( 'id' => $id ),
 			)
 		);
+	}
+
+	/**
+	 * The four Google routes (SPEC §9).
+	 */
+	private static function google_routes(): void {
+		$routes = array(
+			array( '/google/key', WP_REST_Server::CREATABLE, 'google_key', array() ),
+			array( '/google/key', WP_REST_Server::DELETABLE, 'google_disconnect', array() ),
+			array( '/google/properties', WP_REST_Server::READABLE, 'google_properties', array() ),
+			array(
+				'/google/property',
+				WP_REST_Server::CREATABLE,
+				'google_property',
+				array(
+					'siteUrl' => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+				),
+			),
+		);
+		foreach ( $routes as $route ) {
+			register_rest_route(
+				self::NAMESPACE,
+				$route[0],
+				array(
+					'methods'             => $route[1],
+					'callback'            => array( self::class, $route[2] ),
+					'permission_callback' => array( self::class, 'allowed' ),
+					'args'                => $route[3],
+				)
+			);
+		}
 	}
 
 	/**
@@ -146,6 +184,158 @@ final class Rest {
 	 */
 	private static function answer( $result, int $status ) {
 		return is_wp_error( $result ) ? $result : new WP_REST_Response( $result, max( 100, min( 599, $status ) ) );
+	}
+
+	/**
+	 * POST /google/key: check, sign in, store, then step 4. The answer never holds the key or the token.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function google_key( WP_REST_Request $request ) {
+		if ( ! Lifecycle::ensure() ) {
+			return self::no_table();
+		}
+		if ( Property::has_key() ) {
+			return self::refusal( 'perftitle_has_key', __( 'A key is already stored. Disconnect first.', 'performant-seo-title-testing' ), 409 );
+		}
+		if ( ! Credentials::openssl_available() ) {
+			return self::refusal( 'perftitle_no_openssl', __( "PHP's openssl extension is missing, so this site can't sign in to Google", 'performant-seo-title-testing' ), 400 );
+		}
+		$key = Credentials::validate( self::key_text( $request ) );
+		if ( is_wp_error( $key ) ) {
+			return $key;
+		}
+		$token = Token::request( $key );
+		if ( is_wp_error( $token ) ) {
+			return self::with_status( $token, 'perftitle_key_rejected' === $token->get_error_code() ? 400 : 502 );
+		}
+		Credentials::store( $key );
+		Token::cache( $token );
+		$step4 = Property::refresh();
+		return new WP_REST_Response( self::google_state( $step4 ), 200 );
+	}
+
+	/**
+	 * GET /google/properties: Retry step 4.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function google_properties() {
+		if ( ! Lifecycle::ensure() ) {
+			return self::no_table();
+		}
+		if ( ! Property::has_key() ) {
+			return self::no_key();
+		}
+		$step4 = Property::refresh();
+		if ( in_array( $step4['code'], array( 'api_disabled', 'unreachable' ), true ) ) {
+			$message = 'api_disabled' === $step4['code']
+				? __( 'The Search Console API is not switched on in your Google project', 'performant-seo-title-testing' )
+				/* translators: %s: an error code or an HTTP status. */
+				: sprintf( __( 'Could not reach Google: %s', 'performant-seo-title-testing' ), (string) ( $step4['error'] ?? '' ) );
+			return self::refusal( 'perftitle_google_unreachable', $message, 502 );
+		}
+		return new WP_REST_Response( self::google_state( $step4 ), 200 );
+	}
+
+	/**
+	 * POST /google/property: the owner's pick.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function google_property( WP_REST_Request $request ) {
+		if ( ! Lifecycle::ensure() ) {
+			return self::no_table();
+		}
+		if ( ! Property::has_key() ) {
+			return self::no_key();
+		}
+		if ( Property::is_connected() ) {
+			return self::refusal( 'perftitle_connected', __( 'Already connected. Disconnect first.', 'performant-seo-title-testing' ), 409 );
+		}
+		$chosen = Property::choose( (string) $request['siteUrl'] );
+		if ( is_wp_error( $chosen ) ) {
+			return self::with_status( $chosen, (int) ( $chosen->get_error_data()['status'] ?? 502 ) );
+		}
+		return new WP_REST_Response( self::google_state( Property::step4() ), 200 );
+	}
+
+	/**
+	 * DELETE /google/key: Disconnect.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function google_disconnect() {
+		if ( ! Lifecycle::ensure() ) {
+			return self::no_table();
+		}
+		$stopped = Property::disconnect();
+		return new WP_REST_Response(
+			array(
+				'state'   => 'no_key',
+				'stopped' => $stopped,
+			),
+			200
+		);
+	}
+
+	/**
+	 * The connection as the Google tab needs it. No key, no token.
+	 *
+	 * @param array<string, mixed>|null $step4 Outcome of step 4.
+	 * @return array<string, mixed>
+	 */
+	private static function google_state( ?array $step4 ): array {
+		return array(
+			'state'    => Property::state(),
+			'email'    => Credentials::email(),
+			'property' => (string) get_option( Property::PROPERTY_OPTION, '' ),
+			'step4'    => $step4,
+		);
+	}
+
+	/**
+	 * The key file's text: the `key` field, or an uploaded `key_file`. Read no more than the cap plus one byte.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	private static function key_text( WP_REST_Request $request ): string {
+		$files = $request->get_file_params();
+		$path  = $files['key_file']['tmp_name'] ?? '';
+		if ( is_string( $path ) && '' !== $path && is_readable( $path ) ) {
+			return (string) file_get_contents( $path, false, null, 0, 16385 ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local upload.
+		}
+		return substr( (string) $request['key'], 0, 16385 );
+	}
+
+	/**
+	 * A refusal with its status.
+	 *
+	 * @param string $code    Error code.
+	 * @param string $message Message.
+	 * @param int    $status  HTTP status.
+	 */
+	private static function refusal( string $code, string $message, int $status ): WP_Error {
+		return new WP_Error( $code, $message, array( 'status' => $status ) );
+	}
+
+	/**
+	 * The same error with a status.
+	 *
+	 * @param WP_Error $error  Error.
+	 * @param int      $status HTTP status.
+	 */
+	private static function with_status( WP_Error $error, int $status ): WP_Error {
+		return new WP_Error( (string) $error->get_error_code(), $error->get_error_message(), array( 'status' => $status ) );
+	}
+
+	/**
+	 * The 409 for a route that needs a key.
+	 */
+	private static function no_key(): WP_Error {
+		return self::refusal( 'perftitle_no_key', __( 'No key is stored.', 'performant-seo-title-testing' ), 409 );
 	}
 
 	/**

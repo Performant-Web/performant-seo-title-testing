@@ -14,6 +14,7 @@
  *   until the meta is removed;
  * - `late-title`: an output buffer replaces the text of the first `<title>` with `Lab Late Title`;
  * - option `token` (`issued`, `refused` or `timeout`): what oauth2.googleapis.com/token answers (no request leaves the site);
+ * - option `sites` (`domain`, `prefix`, `two-prefixes`, `none`, `disabled`, `timeout`): what www.googleapis.com/webmasters/v3/sites answers for the dev site's home;
  * - option `now`: a UTC timestamp, given to Periods::freeze() so Pacific dates are fixed.
  *
  * @package Performant\SeoTitleTesting
@@ -140,6 +141,57 @@ add_filter(
 			'response' => array(
 				'code'    => $refused ? 400 : 200,
 				'message' => $refused ? 'Bad Request' : 'OK',
+			),
+			'cookies'  => array(),
+		);
+	},
+	10,
+	3
+);
+
+add_filter(
+	'pre_http_request',
+	static function ( $pre, $args, $url ) {
+		unset( $args );
+		if ( 'https://www.googleapis.com/webmasters/v3/sites' !== $url ) {
+			return $pre;
+		}
+		$lab  = (array) get_option( 'perftitle_lab', array() );
+		$case = (string) ( $lab['sites'] ?? 'domain' );
+		if ( 'timeout' === $case ) {
+			return new WP_Error( 'http_request_failed', 'Lab timeout' );
+		}
+		$host     = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+		$home     = trailingslashit( home_url() );
+		$lists    = array(
+			'domain'       => array( 'sc-domain:' . $host ),
+			'prefix'       => array( $home ),
+			'two-prefixes' => array( $home, trailingslashit( home_url() ) . 'blog/' ),
+			'none'         => array( 'https://elsewhere.example/' ),
+		);
+		$disabled = 'disabled' === $case;
+		$body     = $disabled
+			? array(
+				'error' => array(
+					'status'  => 'PERMISSION_DENIED',
+					'details' => array( array( 'reason' => 'SERVICE_DISABLED' ) ),
+				),
+			)
+			: array(
+				'siteEntry' => array_map(
+					static fn( $url ) => array(
+						'siteUrl'         => $url,
+						'permissionLevel' => 'siteOwner',
+					),
+					$lists[ $case ] ?? array()
+				),
+			);
+		return array(
+			'headers'  => array(),
+			'body'     => (string) wp_json_encode( $body ),
+			'response' => array(
+				'code'    => $disabled ? 403 : 200,
+				'message' => $disabled ? 'Forbidden' : 'OK',
 			),
 			'cookies'  => array(),
 		);

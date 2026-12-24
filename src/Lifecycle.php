@@ -350,7 +350,7 @@ final class Lifecycle {
 	 * @param string $key   Key.
 	 * @param mixed  $value Value, or null to remove.
 	 */
-	private static function set_state( string $key, $value ): void {
+	public static function set_state( string $key, $value ): void {
 		$state = json_decode( (string) get_option( self::STATE_OPTION, '' ), true );
 		$state = is_array( $state ) ? $state : array();
 		if ( null === $value ) {
