@@ -237,6 +237,8 @@ final class Client {
 					),
 				),
 				'rowLimit'              => 28,
+				// SPEC §8 F2 step 1.3: final data only, named here rather than left to the API's default.
+				'dataState'             => 'final',
 			)
 		);
 		if ( is_wp_error( $rows ) ) {
