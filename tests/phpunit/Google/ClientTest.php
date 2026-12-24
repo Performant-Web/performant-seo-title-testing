@@ -32,6 +32,13 @@ class ClientTest extends WP_UnitTestCase {
 	 */
 	private array $answers = array();
 
+	/**
+	 * The last JSON body sent to the API.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private array $sent = array();
+
 	public function set_up() {
 		parent::set_up();
 		delete_option( 'perftitle_events' );
@@ -49,8 +56,10 @@ class ClientTest extends WP_UnitTestCase {
 		add_filter(
 			'pre_http_request',
 			function ( $pre, $args, $url ) {
-				unset( $args );
 				$this->urls[] = $url;
+				if ( is_string( $args['body'] ?? null ) ) {
+					$this->sent = json_decode( $args['body'], true );
+				}
 				if ( Token::URL === $url ) {
 					return $this->reply( 200, '{"access_token":"new"}' );
 				}
@@ -119,5 +128,26 @@ class ClientTest extends WP_UnitTestCase {
 	public function test_a_server_error_is_could_not_reach_google() {
 		$this->answers = array( array( 503, '' ) );
 		$this->assertSame( '503', ( new Client() )->sites()->get_error_data()['error'] );
+	}
+
+	public function test_query_posts_to_the_property_with_type_web() {
+		$this->answers = array( array( 200, '{"rows":[{"keys":["2026-02-02"],"clicks":1,"impressions":2}]}' ) );
+		$rows          = ( new Client() )->query( 'sc-domain:example.com', array( 'rowLimit' => 28 ) );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( array( Client::API . '/sites/sc-domain%3Aexample.com/searchAnalytics/query' ), $this->urls );
+		$this->assertSame( 'web', $this->sent['type'] );
+		$this->assertSame( 28, $this->sent['rowLimit'] );
+	}
+
+	public function test_query_401_then_200_repeats_once_and_twice_is_a_403() {
+		$this->answers = array( array( 401, '{}' ), array( 200, '{}' ) );
+		$this->assertSame( array(), ( new Client() )->query( 'sc-domain:a.test', array() ) );
+		$this->assertCount( 3, $this->urls );
+
+		$this->urls    = array();
+		$this->answers = array( array( 401, '{}' ) );
+		$result        = ( new Client() )->query( 'sc-domain:a.test', array() );
+		$this->assertSame( '403', $result->get_error_data()['error'] );
+		$this->assertCount( 3, $this->urls );
 	}
 }

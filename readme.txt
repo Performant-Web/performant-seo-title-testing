@@ -37,3 +37,4 @@ Google's privacy policy: https://policies.google.com/privacy
 * In development.
 * Deleting the plugin removes its data on every site, unless "Keep data" is ticked; the Google key is always deleted.
 * Adds suggested privacy-policy text (Settings → Privacy → Policy Guide) naming Google Search Console.
+* Check page shows the page's Search Console clicks and impressions for the last 14 and 28 days, and says when a test is unlikely to say anything. It sends the page address and dates to Google.

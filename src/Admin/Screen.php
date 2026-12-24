@@ -70,9 +70,15 @@ final class Screen {
 		wp_enqueue_style( 'perftitle-screen', plugins_url( 'assets/css/screen.css', PERFTITLE_FILE ), array(), PERFTITLE_VERSION );
 		wp_enqueue_script( 'perftitle-screen', plugins_url( 'assets/js/screen.js', PERFTITLE_FILE ), array( 'wp-api-fetch' ), PERFTITLE_VERSION, true );
 		$config = array(
-			'listUrl' => self::url(),
-			'error'   => __( 'Something went wrong. Try again.', 'performant-seo-title-testing' ),
-			'copied'  => __( 'Copied', 'performant-seo-title-testing' ),
+			'listUrl'  => self::url(),
+			'error'    => __( 'Something went wrong. Try again.', 'performant-seo-title-testing' ),
+			'copied'   => __( 'Copied', 'performant-seo-title-testing' ),
+			/* translators: 1: 14 or 28, 2: a number of clicks, 3: a number of impressions. */
+			'last'     => __( 'Last %1$d days: %2$s clicks, %3$s impressions', 'performant-seo-title-testing' ),
+			/* translators: %s: the reason. */
+			'noNums'   => __( 'Search Console numbers unavailable: %s', 'performant-seo-title-testing' ),
+			/* translators: 1: a number of clicks, 2: 14 or 28. */
+			'unlikely' => __( 'This page had %1$s clicks in the last %2$d days. A result needs at least 10 clicks in each period, so this test is unlikely to say anything.', 'performant-seo-title-testing' ),
 		);
 		wp_add_inline_script( 'perftitle-screen', 'window.perftitleScreen = ' . wp_json_encode( $config ) . ';', 'before' );
 	}
@@ -159,6 +165,8 @@ final class Screen {
 				<?php endif; ?>
 			</p>
 			<p data-perftitle-original hidden></p>
+			<p data-perftitle-numbers hidden></p>
+			<p data-perftitle-unlikely hidden></p>
 			<div class="notice notice-error inline" data-perftitle-notice hidden><p></p></div>
 		</form>
 		<?php

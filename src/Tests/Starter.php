@@ -8,6 +8,7 @@
 namespace Performant\SeoTitleTesting\Tests;
 
 use DateTimeZone;
+use Performant\SeoTitleTesting\Google\Client;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
@@ -42,12 +43,31 @@ final class Starter {
 		if ( is_wp_error( $read ) ) {
 			return $read;
 		}
-		return array(
+		$url    = (string) get_permalink( $post );
+		$result = array(
 			'post_id'        => $post->ID,
-			'url'            => (string) get_permalink( $post ),
+			'url'            => $url,
 			'headline'       => get_the_title( $post ),
 			'original_title' => $read['title'],
 		);
+		return $result + self::numbers( $url );
+	}
+
+	/**
+	 * Step 1.3: the page's own numbers from Google. A failure refuses nothing.
+	 *
+	 * @param string $url The page's permalink.
+	 * @return array<string, mixed> `numbers` or `numbers_error`; empty when not connected.
+	 */
+	private static function numbers( string $url ): array {
+		if ( ! Property::is_connected() ) {
+			return array();
+		}
+		$numbers = ( new Client() )->page_numbers( (string) get_option( Property::PROPERTY_OPTION ), $url );
+		if ( is_wp_error( $numbers ) ) {
+			return array( 'numbers_error' => Client::numbers_reason( $numbers ) );
+		}
+		return array( 'numbers' => $numbers );
 	}
 
 	/**
