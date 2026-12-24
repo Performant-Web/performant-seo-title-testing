@@ -105,7 +105,7 @@ class ScreenTest extends WP_UnitTestCase {
 				'applied'    => 0,
 			)
 		);
-		$this->assertSame( 1, $first > 0 ? 1 : 0 );
+		$this->assertGreaterThan( 0, $first );
 		$second = $this->make(
 			array(
 				'test_title'    => 'Later',
@@ -123,8 +123,8 @@ class ScreenTest extends WP_UnitTestCase {
 			)
 		);
 		$html = $this->render();
-		$this->assertStringContainsString( 'Replaced by test #' . $second, $html );
-		$this->assertStringContainsString( 'Original title', $html );
+		$this->assertStringContainsString( 'data-colname="On the page now">Replaced by test #' . $second, $html );
+		$this->assertStringContainsString( 'data-colname="On the page now">Original title', $html );
 		$this->assertMatchesRegularExpression( '/data-colname="On the page now">Test title/', $html );
 	}
 
