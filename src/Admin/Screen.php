@@ -1,20 +1,21 @@
 <?php
 /**
- * Tools → SEO Title Testing: the Tests tab (SPEC §8 F8, §9).
+ * Tools → SEO Title Testing: the Tests and Google tabs (SPEC §8 F8, F1, §9).
  *
  * @package Performant\SeoTitleTesting
  */
 
 namespace Performant\SeoTitleTesting\Admin;
 
+use Performant\SeoTitleTesting\Google\Credentials;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Plugin;
 use Performant\SeoTitleTesting\Tests;
 
 /**
- * The one submenu. In milestone 1 it has the Tests content only: the New test form, the list, and a test's panel.
- * Everything is rendered by the server; the script only calls the REST routes and reloads.
+ * The one submenu, with two tabs: Tests (the New test form, the list, a test's panel) and Google (F1).
+ * Everything is rendered by the server from stored data; the script only calls the REST routes and reloads.
  */
 final class Screen {
 
@@ -70,15 +71,17 @@ final class Screen {
 		wp_enqueue_style( 'perftitle-screen', plugins_url( 'assets/css/screen.css', PERFTITLE_FILE ), array(), PERFTITLE_VERSION );
 		wp_enqueue_script( 'perftitle-screen', plugins_url( 'assets/js/screen.js', PERFTITLE_FILE ), array( 'wp-api-fetch' ), PERFTITLE_VERSION, true );
 		$config = array(
-			'listUrl'  => self::url(),
-			'error'    => __( 'Something went wrong. Try again.', 'performant-seo-title-testing' ),
-			'copied'   => __( 'Copied', 'performant-seo-title-testing' ),
+			'listUrl'   => self::url(),
+			'googleUrl' => self::url( array( 'tab' => 'google' ) ),
+			'tooBig'    => __( 'The key file is larger than 16 KB', 'performant-seo-title-testing' ),
+			'error'     => __( 'Something went wrong. Try again.', 'performant-seo-title-testing' ),
+			'copied'    => __( 'Copied', 'performant-seo-title-testing' ),
 			/* translators: 1: 14 or 28, 2: a number of clicks, 3: a number of impressions. */
-			'last'     => __( 'Last %1$d days: %2$s clicks, %3$s impressions', 'performant-seo-title-testing' ),
+			'last'      => __( 'Last %1$d days: %2$s clicks, %3$s impressions', 'performant-seo-title-testing' ),
 			/* translators: %s: the reason. */
-			'noNums'   => __( 'Search Console numbers unavailable: %s', 'performant-seo-title-testing' ),
+			'noNums'    => __( 'Search Console numbers unavailable: %s', 'performant-seo-title-testing' ),
 			/* translators: 1: a number of clicks, 2: 14 or 28. */
-			'unlikely' => __( 'This page had %1$s clicks in the last %2$d days. A result needs at least 10 clicks in each period, so this test is unlikely to say anything.', 'performant-seo-title-testing' ),
+			'unlikely'  => __( 'This page had %1$s clicks in the last %2$d days. A result needs at least 10 clicks in each period, so this test is unlikely to say anything.', 'performant-seo-title-testing' ),
 		);
 		wp_add_inline_script( 'perftitle-screen', 'window.perftitleScreen = ' . wp_json_encode( $config ) . ';', 'before' );
 	}
@@ -95,6 +98,13 @@ final class Screen {
 			);
 			return;
 		}
+		$tab = self::tab();
+		self::render_tabs( $tab );
+		if ( 'google' === $tab ) {
+			self::render_google();
+			echo '</div>';
+			return;
+		}
 		$id  = isset( $_GET['test'] ) ? absint( $_GET['test'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A read-only view.
 		$row = $id ? Tests::get( $id ) : null;
 		if ( $row ) {
@@ -103,6 +113,69 @@ final class Screen {
 			self::render_list();
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * The tab asked for: `google`, or `tests` for anything else.
+	 */
+	private static function tab(): string {
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A read-only view.
+		return 'google' === $tab ? 'google' : 'tests';
+	}
+
+	/**
+	 * The tab bar.
+	 *
+	 * @param string $current The tab shown.
+	 */
+	private static function render_tabs( string $current ): void {
+		$tabs = array(
+			'tests'  => __( 'Tests', 'performant-seo-title-testing' ),
+			'google' => __( 'Google', 'performant-seo-title-testing' ),
+		);
+		echo '<nav class="nav-tab-wrapper">';
+		foreach ( $tabs as $key => $label ) {
+			printf(
+				'<a href="%1$s" class="nav-tab%2$s"%3$s>%4$s</a>',
+				esc_url( 'tests' === $key ? self::url() : self::url( array( 'tab' => $key ) ) ),
+				$current === $key ? ' nav-tab-active' : '',
+				$current === $key ? ' aria-current="page"' : '',
+				esc_html( $label )
+			);
+		}
+		echo '</nav>';
+	}
+
+	/**
+	 * The Google tab (F1), read from stored data only: nothing here asks Google.
+	 */
+	private static function render_google(): void {
+		$perftitle_view = array(
+			'openssl'  => Credentials::openssl_available(),
+			'state'    => Property::state(),
+			'email'    => Credentials::email(),
+			'property' => (string) get_option( Property::PROPERTY_OPTION, '' ),
+			'step4'    => Property::step4(),
+			'home'     => home_url(),
+			'confirm'  => self::disconnect_confirm(),
+		);
+		require __DIR__ . '/views/google.php';
+	}
+
+	/**
+	 * The question Disconnect asks when a test is running, or an empty string.
+	 */
+	private static function disconnect_confirm(): string {
+		$test = Tests::running();
+		if ( ! $test ) {
+			return '';
+		}
+		return sprintf(
+			/* translators: 1: a test's number, 2: a page address. */
+			__( 'Disconnect Google? Test #%1$d on %2$s stops now, and its test title stays on the page until you keep it or restore the original.', 'performant-seo-title-testing' ),
+			(int) $test['id'],
+			(string) $test['url']
+		);
 	}
 
 	/**
@@ -161,7 +234,7 @@ final class Screen {
 				<?php if ( Property::is_connected() ) : ?>
 					<button type="button" class="button button-primary" data-perftitle-start hidden><?php esc_html_e( 'Start test', 'performant-seo-title-testing' ); ?></button>
 				<?php else : ?>
-					<span class="perftitle-connect" data-perftitle-start-blocked hidden><?php esc_html_e( 'Connect Search Console first', 'performant-seo-title-testing' ); ?></span>
+					<span class="perftitle-connect" data-perftitle-start-blocked hidden><a href="<?php echo esc_url( self::url( array( 'tab' => 'google' ) ) ); ?>"><?php esc_html_e( 'Connect Search Console first', 'performant-seo-title-testing' ); ?></a></span>
 				<?php endif; ?>
 			</p>
 			<p data-perftitle-original hidden></p>

@@ -37,4 +37,5 @@ Google's privacy policy: https://policies.google.com/privacy
 * In development.
 * Deleting the plugin removes its data on every site, unless "Keep data" is ticked; the Google key is always deleted.
 * Adds suggested privacy-policy text (Settings → Privacy → Policy Guide) naming Google Search Console.
+* Adds the Google tab (Tools → SEO Title Testing → Google): step-by-step instructions for a service-account key, paste or choose the key, see which Search Console property it connected to, pick one when several match, Retry and Disconnect. The key is never shown.
 * Check page shows the page's Search Console clicks and impressions for the last 14 and 28 days, and says when a test is unlikely to say anything. It sends the page address and dates to Google.

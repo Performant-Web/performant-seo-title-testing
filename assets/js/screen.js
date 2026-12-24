@@ -1,4 +1,4 @@
-/* The Tests screen (SPEC §8 F2, F6): calls the REST routes and reloads. Everything shown is rendered by the server. */
+/* The screen (SPEC §8 F1, F2, F6): calls the REST routes and reloads. Everything shown is rendered by the server. */
 ( function () {
 	const config = window.perftitleScreen || {};
 	const api = window.wp && window.wp.apiFetch;
@@ -222,7 +222,105 @@
 		} );
 	}
 
+	// The Google tab (F1): Connect, the pick, Retry and Disconnect. Each success reloads the tab.
+	function initGoogle( root ) {
+		const field = ( selector ) => root.querySelector( selector );
+		const buttons = Array.from( root.querySelectorAll( 'button' ) );
+		const reload = () => {
+			window.location.href = config.googleUrl;
+		};
+		const fail = function ( button, error ) {
+			const box = button.parentNode.querySelector(
+				'[data-perftitle-google-error]'
+			);
+			box.textContent = message( error );
+			setBusy( buttons, false );
+		};
+		const send = function ( button, request, after ) {
+			setBusy( buttons, true );
+			api( request )
+				.then( reload )
+				.catch( ( error ) =>
+					after ? after() : fail( button, error )
+				);
+		};
+
+		const connect = field( '[data-perftitle-connect]' );
+		const file = field( '#perftitle-key-file' );
+		let fileText = '';
+		if ( file ) {
+			file.addEventListener( 'change', function () {
+				fileText = '';
+				const chosen = file.files && file.files[ 0 ];
+				if ( ! chosen ) {
+					return;
+				}
+				if ( chosen.size > 16384 ) {
+					fail( connect, { message: config.tooBig } );
+					file.value = '';
+					return;
+				}
+				const reader = new window.FileReader();
+				reader.onload = () => {
+					fileText = String( reader.result );
+				};
+				reader.readAsText( chosen );
+			} );
+		}
+		if ( connect ) {
+			connect.addEventListener( 'click', function () {
+				const pasted = field( '#perftitle-key' ).value.trim();
+				send( connect, {
+					path: NS + '/google/key',
+					method: 'POST',
+					data: { key: pasted || fileText },
+				} );
+			} );
+		}
+
+		const use = field( '[data-perftitle-use]' );
+		if ( use ) {
+			use.addEventListener( 'click', function () {
+				const site = field( 'input[name="perftitle-site"]:checked' );
+				if ( site ) {
+					send( use, {
+						path: NS + '/google/property',
+						method: 'POST',
+						data: { siteUrl: site.value },
+					} );
+				}
+			} );
+		}
+
+		const retry = field( '[data-perftitle-retry]' );
+		if ( retry ) {
+			// A failed step 4 is stored too, so the reloaded tab shows its message.
+			retry.addEventListener( 'click', () =>
+				send( retry, { path: NS + '/google/properties' }, reload )
+			);
+		}
+
+		const disconnect = field( '[data-perftitle-disconnect]' );
+		if ( disconnect ) {
+			disconnect.addEventListener( 'click', function () {
+				const question = disconnect.getAttribute( 'data-confirm' );
+				// eslint-disable-next-line no-alert
+				if ( question && ! window.confirm( question ) ) {
+					return;
+				}
+				send( disconnect, {
+					path: NS + '/google/key',
+					method: 'DELETE',
+				} );
+			} );
+		}
+	}
+
 	document.addEventListener( 'DOMContentLoaded', function () {
+		const google = document.querySelector( '[data-perftitle-google]' );
+		if ( google && api ) {
+			initGoogle( google );
+		}
 		const form = document.getElementById( 'perftitle-form' );
 		if ( form && api ) {
 			initForm( form );
