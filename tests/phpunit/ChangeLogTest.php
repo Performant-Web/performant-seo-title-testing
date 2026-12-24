@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting\Tests;
 
+use Performant\SeoTitleTesting\Admin\Labels;
 use Performant\SeoTitleTesting\Admin\Screen;
 use Performant\SeoTitleTesting\Core\Events;
 use Performant\SeoTitleTesting\Lifecycle;
@@ -56,6 +57,8 @@ class ChangeLogTest extends WP_UnitTestCase {
 
 		$html = $this->render();
 
+		// The three rows share one second, so their order comes from Events::list() returning the
+		// stored order reversed, which #47's Decisions define as newest first.
 		$restored = strpos( $html, 'Restored' );
 		$stopped  = strpos( $html, 'The page stopped showing the test title on' );
 		$applied  = strpos( $html, 'Applied' );
@@ -102,8 +105,17 @@ class ChangeLogTest extends WP_UnitTestCase {
 		$this->assertSame( 0, substr_count( $this->render(), 'data-colname="When"' ) );
 	}
 
+	public function test_title_lost_date_is_the_pacific_day() {
+		update_option( 'date_format', 'Y-m-d' );
+
+		// 03:00 UTC on 10 May is 20:00 on 9 May in Pacific time, so the stop line must name 9 May.
+		$line = Labels::stop_reason( TestsClass::STOP_TITLE_LOST, '2026-05-10 03:00:00' );
+
+		$this->assertSame( 'Stopped: The page stopped showing the test title on 2026-05-09', $line );
+	}
+
 	public function test_no_user_is_shown() {
-		$user = self::factory()->user->create(
+		self::factory()->user->create(
 			array(
 				'role'       => 'administrator',
 				'user_login' => 'secretlogin',
@@ -116,9 +128,10 @@ class ChangeLogTest extends WP_UnitTestCase {
 		$html = explode( 'data-perftitle-foot', $this->render() )[0];
 
 		$this->assertStringNotContainsString( 'secretlogin', $html );
-		// Not the user's ID: it is an auto-increment number that, depending on how many users earlier
-		// runs created, equals a digit the page holds anyway ("#7", "24" in a date), so it flaked.
-		$this->assertStringNotContainsString( 'user-' . $user, $html );
-		$this->assertStringNotContainsString( 'user_id', $html );
+		// No user column: check the class and the header, not the user's ID, which is an
+		// auto-increment number that can equal a digit the page holds anyway.
+		$this->assertStringNotContainsString( 'column-user', $html );
+		$this->assertStringNotContainsString( 'data-colname="User"', $html );
+		$this->assertStringNotContainsString( '>User<', $html );
 	}
 }
