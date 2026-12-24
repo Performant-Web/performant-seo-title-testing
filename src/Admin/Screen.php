@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting\Admin;
 
+use Performant\SeoTitleTesting\ChangeLog;
 use Performant\SeoTitleTesting\Google\Credentials;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Lifecycle;
@@ -105,6 +106,11 @@ final class Screen {
 			echo '</div>';
 			return;
 		}
+		if ( 'log' === $tab ) {
+			self::render_log();
+			echo '</div>';
+			return;
+		}
 		$id  = isset( $_GET['test'] ) ? absint( $_GET['test'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A read-only view.
 		$row = $id ? Tests::get( $id ) : null;
 		if ( $row ) {
@@ -116,11 +122,11 @@ final class Screen {
 	}
 
 	/**
-	 * The tab asked for: `google`, or `tests` for anything else.
+	 * The tab asked for: `google` or `log`, or `tests` for anything else.
 	 */
 	private static function tab(): string {
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A read-only view.
-		return 'google' === $tab ? 'google' : 'tests';
+		return in_array( $tab, array( 'google', 'log' ), true ) ? $tab : 'tests';
 	}
 
 	/**
@@ -132,6 +138,7 @@ final class Screen {
 		$tabs = array(
 			'tests'  => __( 'Tests', 'performant-seo-title-testing' ),
 			'google' => __( 'Google', 'performant-seo-title-testing' ),
+			'log'    => __( 'Log', 'performant-seo-title-testing' ),
 		);
 		echo '<nav class="nav-tab-wrapper">';
 		foreach ( $tabs as $key => $label ) {
@@ -160,6 +167,15 @@ final class Screen {
 			'confirm'  => self::disconnect_confirm(),
 		);
 		require __DIR__ . '/views/google.php';
+	}
+
+	/**
+	 * The Log tab (F7): the title changes, newest first, read from the event log only.
+	 */
+	private static function render_log(): void {
+		$table = new ChangeLog();
+		$table->prepare_items();
+		$table->display();
 	}
 
 	/**
