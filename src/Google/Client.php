@@ -19,6 +19,7 @@ use WP_Error;
 final class Client {
 
 	public const API       = 'https://www.googleapis.com/webmasters/v3';
+	public const INSPECT   = 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect';
 	public const STATE_403 = 'google_403';
 
 	/**
@@ -26,7 +27,23 @@ final class Client {
 	 *
 	 * @var bool
 	 */
-	private $retried = false;
+	private $retried;
+
+	/**
+	 * A run spread over several requests passes `retry_used()` of the last one, so it keeps its one 401 retry.
+	 *
+	 * @param bool $retry_used Whether the run has already used its 401 retry.
+	 */
+	public function __construct( bool $retry_used = false ) {
+		$this->retried = $retry_used;
+	}
+
+	/**
+	 * Whether the run's one 401 retry has been used.
+	 */
+	public function retry_used(): bool {
+		return $this->retried;
+	}
 
 	/**
 	 * The properties the key can see, as Google returned them.
@@ -64,6 +81,132 @@ final class Client {
 		Lifecycle::set_state( self::STATE_403, null );
 		$rows = $response['json']['rows'] ?? array();
 		return is_array( $rows ) ? array_values( array_filter( $rows, 'is_array' ) ) : array();
+	}
+
+	/**
+	 * F4 step 3: one URL inspection of a page.
+	 *
+	 * @param string $site_url The property.
+	 * @param string $url      The tested page's URL.
+	 * @return array{link: string|null, crawl: string|null}|WP_Error The result link and the UTC crawl time.
+	 */
+	public function inspect( string $site_url, string $url ) {
+		$response = $this->get(
+			self::INSPECT,
+			'google_inspect',
+			array(
+				'inspectionUrl' => $url,
+				'siteUrl'       => $site_url,
+				'languageCode'  => 'en-US',
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return self::answer( $response, true );
+		}
+		$result = (array) ( $response['json']['inspectionResult'] ?? array() );
+		$link   = $result['inspectionResultLink'] ?? null;
+		$crawl  = $result['indexStatusResult']['lastCrawlTime'] ?? null;
+		return array(
+			'link'  => is_string( $link ) ? $link : null,
+			'crawl' => is_string( $crawl ) ? Periods::parse_crawl_time( $crawl ) : null,
+		);
+	}
+
+	/**
+	 * F5: whether Google still calls any day of the range incomplete (`dataState: all`).
+	 *
+	 * @param string $site_url The property.
+	 * @param string $start    First day, `Y-m-d`.
+	 * @param string $end      Last day, `Y-m-d`.
+	 * @return array{incomplete: bool}|WP_Error
+	 */
+	public function finality( string $site_url, string $start, string $end ) {
+		$response = $this->get(
+			'/sites/' . rawurlencode( $site_url ) . '/searchAnalytics/query',
+			'google_query',
+			array(
+				'startDate'  => $start,
+				'endDate'    => $end,
+				'dimensions' => array( 'date' ),
+				'dataState'  => 'all',
+				'type'       => 'web',
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return self::answer( $response, false );
+		}
+		// SPEC §15.3: an absent first_incomplete_date means the data is final.
+		$first = $response['json']['metadata']['first_incomplete_date'] ?? null;
+		return array( 'incomplete' => is_string( $first ) && $first <= $end );
+	}
+
+	/**
+	 * F5: the clicks, impressions and position of one page, or of the rest of the site, over a range.
+	 *
+	 * @param string $site_url The property.
+	 * @param string $url      The page's URL.
+	 * @param string $start    First day, `Y-m-d`.
+	 * @param string $end      Last day, `Y-m-d`.
+	 * @param bool   $rest     True for every page except `$url`.
+	 * @return array{clicks: int, impressions: int, position: float|null}|WP_Error
+	 */
+	public function numbers( string $site_url, string $url, string $start, string $end, bool $rest ) {
+		$rows = $this->query(
+			$site_url,
+			array(
+				'startDate'             => $start,
+				'endDate'               => $end,
+				'dimensionFilterGroups' => array(
+					array(
+						'filters' => array(
+							array(
+								'dimension'  => 'page',
+								'operator'   => $rest ? 'notEquals' : 'equals',
+								'expression' => $url,
+							),
+						),
+					),
+				),
+			)
+		);
+		if ( is_wp_error( $rows ) ) {
+			return self::answer( $rows, false );
+		}
+		$row = $rows[0] ?? null;
+		return array(
+			'clicks'      => $row ? (int) round( (float) ( $row['clicks'] ?? 0 ) ) : 0,
+			'impressions' => $row ? (int) round( (float) ( $row['impressions'] ?? 0 ) ) : 0,
+			'position'    => isset( $row['position'] ) ? round( (float) $row['position'], 2 ) : null,
+		);
+	}
+
+	/**
+	 * F4's answer table: the error of a call as the daily check reports it.
+	 *
+	 * @param WP_Error $error     An error of `get()` or `query()`.
+	 * @param bool     $inspected Whether the call was the URL inspection.
+	 */
+	private static function answer( WP_Error $error, bool $inspected ): WP_Error {
+		$code = $error->get_error_code();
+		if ( 'perftitle_api_disabled' === $code ) {
+			return $error;
+		}
+		$data   = (array) $error->get_error_data();
+		$detail = 'perftitle_key_rejected' === $code ? '403' : (string) ( $data['error'] ?? $code );
+		$build  = static fn( string $code, string $message, int $status ) => new WP_Error( $code, $message, array( 'status' => $status ) );
+		if ( '400' === $detail && $inspected ) {
+			return $build( 'perftitle_google_bad_url', __( "Google says this address isn't part of the connected property", 'performant-seo-title-testing' ), 400 );
+		}
+		if ( '400' === $detail ) {
+			return $build( 'perftitle_google_bad_request', mb_substr( (string) ( $data['message'] ?? '' ), 0, 200 ), 400 );
+		}
+		if ( '401' === $detail || '403' === $detail ) {
+			return $build( 'perftitle_google_forbidden', __( 'The key no longer has access to this property', 'performant-seo-title-testing' ), 403 );
+		}
+		if ( '429' === $detail ) {
+			return $build( 'perftitle_google_limit', __( "Google's limit for this property is used up for now", 'performant-seo-title-testing' ), 429 );
+		}
+		return $build( 'perftitle_google_failed', $detail, 502 );
 	}
 
 	/**
@@ -197,7 +340,8 @@ final class Client {
 			$args['headers']['Content-Type'] = 'application/json';
 			$args['body']                    = (string) wp_json_encode( $body );
 		}
-		return Http::request( null === $body ? 'GET' : 'POST', self::API . $path, $args, $purpose );
+		$url = str_starts_with( $path, 'https://' ) ? $path : self::API . $path;
+		return Http::request( null === $body ? 'GET' : 'POST', $url, $args, $purpose );
 	}
 
 	/**

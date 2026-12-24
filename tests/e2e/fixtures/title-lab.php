@@ -204,11 +204,13 @@ add_filter(
 add_filter(
 	'pre_http_request',
 	static function ( $pre, $args, $url ) {
-		unset( $args );
 		if ( false === strpos( $url, 'https://www.googleapis.com/webmasters/v3/sites/' ) || ! str_ends_with( $url, '/searchAnalytics/query' ) ) {
 			return $pre;
 		}
-		$lab  = (array) get_option( 'perftitle_lab', array() );
+		$lab = (array) get_option( 'perftitle_lab', array() );
+		if ( isset( $lab['query'] ) ) {
+			return perftitle_lab_query( (string) $lab['query'], (array) json_decode( (string) ( $args['body'] ?? '' ), true ), $lab );
+		}
 		$rows = array();
 		if ( isset( $lab['analytics'] ) ) {
 			$yesterday = Performant\SeoTitleTesting\Periods::baseline( Performant\SeoTitleTesting\Periods::today(), 14 )[1];
@@ -227,6 +229,95 @@ add_filter(
 			),
 			'cookies'  => array(),
 		);
+	},
+	10,
+	3
+);
+
+/**
+ * A Google answer of the lab (SPEC §12): a status and a JSON body.
+ *
+ * @param int                  $code HTTP status.
+ * @param array<string, mixed> $body The answer.
+ * @return array<string, mixed>|WP_Error
+ */
+function perftitle_lab_answer( int $code, array $body ) {
+	if ( 0 === $code ) {
+		return new WP_Error( 'http_request_failed', 'Lab timeout' );
+	}
+	return array(
+		'headers'  => array(),
+		'body'     => (string) wp_json_encode( $body ),
+		'response' => array(
+			'code'    => $code,
+			'message' => '',
+		),
+		'cookies'  => array(),
+	);
+}
+
+/**
+ * The error cases both Google calls share; null when the case is not one of them.
+ *
+ * @param string $case The lab's case.
+ * @return array<string, mixed>|WP_Error|null
+ */
+function perftitle_lab_error( string $case ) {
+	$codes = array(
+		'400'     => 400,
+		'401'     => 401,
+		'403'     => 403,
+		'429'     => 429,
+		'500'     => 500,
+		'timeout' => 0,
+	);
+	return isset( $codes[ $case ] ) ? perftitle_lab_answer( $codes[ $case ], array( 'error' => array( 'message' => 'Lab ' . $case ) ) ) : null;
+}
+
+/**
+ * Search Analytics cases: final, incomplete, no-rows, numbers (per page / rest), or an error.
+ *
+ * @param string               $case The lab's case.
+ * @param array<string, mixed> $sent The request body.
+ * @param array<string, mixed> $lab  The lab's option.
+ * @return array<string, mixed>|WP_Error
+ */
+function perftitle_lab_query( string $case, array $sent, array $lab ) {
+	$error = perftitle_lab_error( $case );
+	if ( null !== $error ) {
+		return $error;
+	}
+	if ( 'final' === $case || 'incomplete' === $case ) {
+		$body = array( 'rows' => array() );
+		if ( 'incomplete' === $case ) {
+			$body['metadata'] = array( 'first_incomplete_date' => (string) ( $lab['first_incomplete_date'] ?? $sent['endDate'] ?? '' ) );
+		}
+		return perftitle_lab_answer( 200, $body );
+	}
+	$criterion = 'notEquals' === ( $sent['dimensionFilterGroups'][0]['filters'][0]['operator'] ?? '' ) ? 'rest' : 'page';
+	$numbers   = 'no-rows' === $case ? null : ( $lab['numbers'][ $criterion ] ?? null );
+	return perftitle_lab_answer( 200, array( 'rows' => $numbers ? array( $numbers ) : array() ) );
+}
+
+add_filter(
+	'pre_http_request',
+	static function ( $pre, $args, $url ) {
+		unset( $args );
+		if ( 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect' !== $url ) {
+			return $pre;
+		}
+		$lab   = (array) get_option( 'perftitle_lab', array() );
+		$case  = (string) ( $lab['inspect'] ?? 'no-crawl' );
+		$error = perftitle_lab_error( $case );
+		if ( null !== $error ) {
+			return $error;
+		}
+		$result = array( 'inspectionResultLink' => 'https://search.google.com/search-console/inspect?lab=1' );
+		if ( 'crawl-before' === $case || 'crawl-after' === $case ) {
+			$seen = strtotime( (string) ( $lab['seen_at'] ?? gmdate( 'Y-m-d H:i:s' ) ) . ' UTC' );
+			$result['indexStatusResult']['lastCrawlTime'] = gmdate( 'Y-m-d\TH:i:s', $seen + ( 'crawl-after' === $case ? 1 : -1 ) * DAY_IN_SECONDS ) . '.123456789Z';
+		}
+		return perftitle_lab_answer( 200, array( 'inspectionResult' => $result ) );
 	},
 	10,
 	3

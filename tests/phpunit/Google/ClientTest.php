@@ -150,4 +150,127 @@ class ClientTest extends WP_UnitTestCase {
 		$this->assertSame( '403', $result->get_error_data()['error'] );
 		$this->assertCount( 3, $this->urls );
 	}
+
+	public function test_inspect_sends_the_spec_body_and_returns_link_and_crawl() {
+		$this->answers = array( array( 200, '{"inspectionResult":{"inspectionResultLink":"https://g.test/x","indexStatusResult":{"lastCrawlTime":"2026-03-04T10:00:00.123456789Z"}}}' ) );
+		$result        = ( new Client() )->inspect( 'sc-domain:a.test', 'https://a.test/p/' );
+		$this->assertSame(
+			array(
+				'link'  => 'https://g.test/x',
+				'crawl' => '2026-03-04 10:00:00',
+			),
+			$result
+		);
+		$this->assertSame( array( Client::INSPECT ), $this->urls );
+		$this->assertSame(
+			array(
+				'inspectionUrl' => 'https://a.test/p/',
+				'siteUrl'       => 'sc-domain:a.test',
+				'languageCode'  => 'en-US',
+			),
+			$this->sent
+		);
+	}
+
+	public function test_inspect_without_a_crawl_gives_null() {
+		$this->answers = array( array( 200, '{"inspectionResult":{"indexStatusResult":{}}}' ) );
+		$this->assertSame(
+			array(
+				'link'  => null,
+				'crawl' => null,
+			),
+			( new Client() )->inspect( 's', 'u' )
+		);
+	}
+
+	public function test_finality_asks_for_all_data_and_compares_the_first_incomplete_date() {
+		$this->answers = array( array( 200, '{"metadata":{"first_incomplete_date":"2026-03-17"}}' ) );
+		$this->assertSame( array( 'incomplete' => true ), ( new Client() )->finality( 's', '2026-03-05', '2026-03-18' ) );
+		$this->assertSame( 'all', $this->sent['dataState'] );
+		$this->assertArrayNotHasKey( 'dimensionFilterGroups', $this->sent );
+		$this->answers = array( array( 200, '{"metadata":{"first_incomplete_date":"2026-03-19"}}' ) );
+		$this->assertSame( array( 'incomplete' => false ), ( new Client() )->finality( 's', '2026-03-05', '2026-03-18' ) );
+		$this->answers = array( array( 200, '{}' ) );
+		$this->assertSame( array( 'incomplete' => false ), ( new Client() )->finality( 's', '2026-03-05', '2026-03-18' ) );
+	}
+
+	public function test_numbers_filter_the_page_and_round() {
+		$this->answers = array( array( 200, '{"rows":[{"clicks":4.4,"impressions":99.6,"position":7.456}]}' ) );
+		$result        = ( new Client() )->numbers( 's', 'https://a.test/p/', '2026-03-05', '2026-03-18', false );
+		$this->assertSame( 4, $result['clicks'] );
+		$this->assertSame( 100, $result['impressions'] );
+		$this->assertSame( 7.46, $result['position'] );
+		$this->assertArrayNotHasKey( 'dataState', $this->sent );
+		$this->assertArrayNotHasKey( 'dimensions', $this->sent );
+		$this->assertSame(
+			array(
+				'dimension'  => 'page',
+				'operator'   => 'equals',
+				'expression' => 'https://a.test/p/',
+			),
+			$this->sent['dimensionFilterGroups'][0]['filters'][0]
+		);
+		( new Client() )->numbers( 's', 'https://a.test/p/', '2026-03-05', '2026-03-18', true );
+		$this->assertSame( 'notEquals', $this->sent['dimensionFilterGroups'][0]['filters'][0]['operator'] );
+	}
+
+	public function test_numbers_with_no_rows_are_zero_and_no_position() {
+		$this->answers = array( array( 200, '{}' ) );
+		$this->assertSame(
+			array(
+				'clicks'      => 0,
+				'impressions' => 0,
+				'position'    => null,
+			),
+			( new Client() )->numbers( 's', 'u', '2026-03-05', '2026-03-18', false )
+		);
+	}
+
+	public function test_each_error_has_its_code() {
+		$cases = array(
+			array( 400, 'perftitle_google_bad_url', true ),
+			array( 400, 'perftitle_google_bad_request', false ),
+			array( 401, 'perftitle_google_forbidden', false ),
+			array( 403, 'perftitle_google_forbidden', true ),
+			array( 429, 'perftitle_google_limit', false ),
+			array( 500, 'perftitle_google_failed', true ),
+			array( 418, 'perftitle_google_failed', false ),
+		);
+		foreach ( $cases as list( $status, $code, $inspect ) ) {
+			$this->answers = array( array( $status, '{"error":{"message":"' . str_repeat( 'x', 300 ) . '"}}' ) );
+			$client        = new Client();
+			$result        = $inspect ? $client->inspect( 's', 'u' ) : $client->numbers( 's', 'u', 'a', 'b', false );
+			$this->assertSame( $code, $result->get_error_code(), (string) $status );
+			$this->assertArrayHasKey( 'status', $result->get_error_data() );
+		}
+		$this->answers = array( array( 400, '{"error":{"message":"' . str_repeat( 'x', 300 ) . '"}}' ) );
+		$this->assertSame( 200, strlen( ( new Client() )->finality( 's', 'a', 'b' )->get_error_message() ) );
+	}
+
+	public function test_a_rejected_token_is_forbidden() {
+		Token::forget();
+		remove_all_filters( 'pre_http_request' );
+		add_filter( 'pre_http_request', fn() => $this->reply( 400, '{"error":"invalid_grant"}' ) );
+		$this->assertSame( 'perftitle_google_forbidden', ( new Client() )->inspect( 's', 'u' )->get_error_code() );
+	}
+
+	public function test_a_401_then_200_renews_once_and_a_used_retry_is_a_403() {
+		$this->answers = array( array( 401, '{}' ), array( 200, '{"inspectionResult":{}}' ) );
+		$client        = new Client();
+		$this->assertIsArray( $client->inspect( 's', 'u' ) );
+		$this->assertSame( array( Client::INSPECT, Token::URL, Client::INSPECT ), $this->urls );
+		$this->assertTrue( $client->retry_used() );
+
+		$this->urls    = array();
+		$this->answers = array( array( 401, '{}' ), array( 200, '{}' ) );
+		$result        = ( new Client( true ) )->inspect( 's', 'u' );
+		$this->assertSame( 'perftitle_google_forbidden', $result->get_error_code() );
+		$this->assertSame( array( Client::INSPECT ), $this->urls );
+	}
+
+	public function test_the_token_is_in_no_error_or_event() {
+		$this->answers = array( array( 500, 'tok' ) );
+		$result        = ( new Client() )->inspect( 's', 'u' );
+		$this->assertStringNotContainsString( 'tok', wp_json_encode( array( $result, get_option( 'perftitle_events' ) ) ) );
+	}
 }
