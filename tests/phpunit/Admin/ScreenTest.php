@@ -153,9 +153,9 @@ class ScreenTest extends WP_UnitTestCase {
 				return $sql;
 			}
 		);
-		$this->render(); // The foot's diagnostics add a fixed number of queries, none per row.
+		$this->render(); // The header, the list and the foot's diagnostics share one read of each count.
 		$ours = array_filter( $log, fn( $sql ) => str_contains( $sql, 'perftitle_tests' ) );
-		$this->assertLessThanOrEqual( 16, count( $ours ), implode( "\n", $ours ) );
+		$this->assertLessThanOrEqual( 8, count( $ours ), implode( "\n", $ours ) );
 	}
 
 	public function test_not_connected_replaces_start() {

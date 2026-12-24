@@ -25,6 +25,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		global $wpdb;
 		$wpdb->query( 'DROP TEMPORARY TABLE IF EXISTS `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		Tests::forget();
 		delete_option( Lifecycle::VERSION_OPTION );
 		delete_option( Lifecycle::STATE_OPTION );
 	}

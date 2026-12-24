@@ -8,6 +8,7 @@
 namespace Performant\SeoTitleTesting\Tests;
 
 use Performant\SeoTitleTesting\Lifecycle;
+use Performant\SeoTitleTesting\Tests;
 use WP_UnitTestCase;
 
 /**
@@ -109,6 +110,7 @@ class UninstallTest extends WP_UnitTestCase {
 	 */
 	private function table_rows(): int {
 		global $wpdb;
+		Tests::forget(); // Uninstall ran in a request of its own in real life.
 		return Lifecycle::table_exists() ? (int) $wpdb->get_var( 'SELECT COUNT(*) FROM `' . Lifecycle::table() . '`' ) : -1; // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 	}
 
