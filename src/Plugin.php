@@ -44,6 +44,9 @@ final class Plugin {
 		if ( is_admin() ) {
 			add_filter( 'debug_information', array( Status::class, 'site_health' ) );
 		}
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			\WP_CLI::add_command( 'performant-title', Cli::class );
+		}
 		add_action( 'deleted_post', array( Tests::class, 'on_deleted_post' ) );
 
 		/**

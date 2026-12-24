@@ -41,6 +41,7 @@ Google's privacy policy: https://policies.google.com/privacy
 
 = 0.1.0 =
 * In development.
+* Adds `wp performant-title list`, `show`, `check` and `restore` for the shell, with exit codes 0 (done), 1 (failed) and 2 (wrong argument).
 * Deleting the plugin removes its data on every site, unless "Keep data" is ticked; the Google key is always deleted.
 * Adds suggested privacy-policy text (Settings → Privacy → Policy Guide) naming Google Search Console.
 * Adds the Google tab (Tools → SEO Title Testing → Google): step-by-step instructions for a service-account key, paste or choose the key, see which Search Console property it connected to, pick one when several match, Retry and Disconnect. The key is never shown.
