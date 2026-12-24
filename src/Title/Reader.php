@@ -127,6 +127,9 @@ final class Reader {
 	/**
 	 * Whether the processor's current META is a robots or googlebot tag with noindex or none.
 	 *
+	 * Matches anywhere in the document, not only the head: Google also honours a robots meta in the body,
+	 * and refusing on a stray noindex is the cautious side (SPEC F2 step 1.2).
+	 *
 	 * @param WP_HTML_Tag_Processor $processor Processor on a META tag.
 	 */
 	private static function is_noindex_meta( WP_HTML_Tag_Processor $processor ): bool {

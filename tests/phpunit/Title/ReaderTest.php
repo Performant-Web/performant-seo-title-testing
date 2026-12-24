@@ -148,6 +148,36 @@ class ReaderTest extends WP_UnitTestCase {
 		$this->assertFalse( Reader::same( 'Title', 'title' ) );
 	}
 
+	public function test_no_permalink_gives_fetch_failed_without_a_request() {
+		$id = 999999;
+		$this->assertFalse( get_permalink( $id ) );
+		$this->answer( '<title>T</title>' );
+
+		$result = Reader::read( $id );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'perftitle_fetch_failed', $result->get_error_code() );
+		$this->assertSame( 502, $result->get_error_data()['status'] );
+		$this->assertNull( $this->request );
+		$this->assertSame( 1, Events::count( 'site_read' ) );
+	}
+
+	public function test_robots_meta_in_the_body_counts_as_noindex() {
+		$id = self::factory()->post->create();
+		$this->answer( '<html><head><title>T</title></head><body><meta name="robots" content="noindex"></body></html>' );
+		$this->assertTrue( Reader::read( $id )['noindex'] );
+	}
+
+	/**
+	 * Documents a known limit, not a wanted result: WP_HTML_Tag_Processor reports an SVG title that comes
+	 * before the head's title first, so the reader takes it. Changing the parse order is out of scope.
+	 */
+	public function test_svg_title_ahead_of_the_head_title_is_read_first() {
+		$id = self::factory()->post->create();
+		$this->answer( '<html><head><svg><title>Icon</title></svg><title>Real</title></head></html>' );
+		$this->assertSame( 'Icon', Reader::read( $id )['title'] );
+	}
+
 	public function test_canonical_differs() {
 		$this->assertFalse( Reader::canonical_differs( 'HTTPS://Example.com/a/', 'https://example.com/a' ) );
 		$this->assertTrue( Reader::canonical_differs( 'https://example.com/b', 'https://example.com/a' ) );
