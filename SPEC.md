@@ -441,7 +441,7 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 | `DELETE /google/key` | Disconnect | — |
 | `POST /settings` (`keep_data`) | the Keep data box | — |
 
-- **Hooks for developers** (public API, STANDARDS N7). Filters: `perftitle_capability`; `perftitle_max_tests`; `perftitle_position_tolerance` (default 1.0). Actions: `perftitle_title_changed( int $post_id, string $before, string $after, string $action )`, fired after every apply and restore, so a cache plugin's integration can purge the page; `perftitle_test_finished( int $test_id, array $test )`.
+- **Hooks for developers** (public API, STANDARDS N7). Filters: `perftitle_capability`; `perftitle_max_tests`; `perftitle_position_tolerance` (default 1.0); `perftitle_openssl_available` (default: whether `openssl_sign` exists; false shows the Google tab's openssl message). Actions: `perftitle_title_changed( int $post_id, string $before, string $after, string $action )`, fired after every apply and restore, so a cache plugin's integration can purge the page; `perftitle_test_finished( int $test_id, array $test )`.
 - **Admin UI.** One submenu, Tools → SEO Title Testing (STANDARDS N2). Empty, loading and error states are in each flow of §8. No settings page (design-guidance 13). No dashboard widget, no admin-bar item, no notice outside the screen, nothing added to the post editor or the posts list.
 - **Component → flows map.**
 
@@ -539,7 +539,7 @@ Edge cases to test, each with its expected result: a range end stored as −0.00
 3. **How `metadata.first_incomplete_date` behaves** for a range that is wholly final, wholly incomplete, or on a property with no traffic. Google's reference says only when it appears. *Recorded from a real property before the F5 finality step is built (milestone 3). Until then the rule stands as written: absent means final.*
 4. **That a Search Analytics call filtered by `page` with `notEquals` and no dimensions returns one row summing all other pages,** and how it is aggregated. The reference documents the operator and that filtering by page rules out aggregation by property. *Recorded from a real property before the F5 number calls are built (milestone 3).*
 5. **Answered (milestone 1): `get_modifiable_text()`, called on the `TITLE` tag, returns the element's text with entities already decoded** (a test over `&ndash;` and `&amp;amp;` shows it), so `Title\Reader` collapses whitespace and does not decode a second time. `Reader::normalise()` decodes, for text that has not been through the parser. *Was: how `WP_HTML_Tag_Processor` gives the text of a `<title>` element on WordPress 6.8.*
-6. **The least Search Console permission that lets a service account read Search Analytics and inspect a URL.** Google's help page says a restricted user can view Performance data and lists URL inspection as "Fetch only"; it does not speak of the API. *Confirmed against a real property before the F1 instructions are written (milestone 2).*
+6. **The least Search Console permission that lets a service account read Search Analytics and inspect a URL.** Google's help page says a restricted user can view Performance data and lists URL inspection as "Fetch only"; it does not speak of the API. *Confirmed against a real property before the F1 instructions are written (milestone 2).* §15.6: Full, provisional (planner, 2026-12-20): step 5 of the Google tab's instructions names Full until a check against a real property shows Restricted is enough.
 
 ## 16. Sources
 
