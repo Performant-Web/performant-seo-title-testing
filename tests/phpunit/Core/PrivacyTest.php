@@ -8,6 +8,7 @@
 namespace Performant\SeoTitleTesting\Tests\Core;
 
 use Performant\SeoTitleTesting\Lifecycle;
+use WP_Hook;
 use WP_Privacy_Policy_Content;
 use WP_UnitTestCase;
 
@@ -47,5 +48,65 @@ class PrivacyTest extends WP_UnitTestCase {
 		$text = reset( $entries )['policy_text'];
 		$this->assertStringContainsString( 'Google Search Console', $text );
 		$this->assertStringContainsString( "Nothing is sent to the plugin's authors", $text );
+	}
+
+	public function test_front_end_registers_nothing(): void {
+		global $wp_filter;
+		$policy_before = $this->count_our_policy_entries();
+		// Snapshot every hook, then set aside the hooks this test looks at, so the counts show only Lifecycle::register().
+		$saved = array_map( static fn ( WP_Hook $hook ): WP_Hook => clone $hook, $wp_filter );
+		remove_all_actions( 'admin_init' );
+		remove_all_actions( 'wp_initialize_site' );
+		remove_all_actions( 'wp_uninitialize_site' );
+		$before = $this->callback_counts();
+
+		Lifecycle::register();
+
+		$after = $this->callback_counts();
+
+		$wp_filter = $saved; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Putting back what we set aside.
+
+		$grown = array();
+		foreach ( $after as $name => $count ) {
+			$delta = $count - ( $before[ $name ] ?? 0 );
+			if ( 0 !== $delta ) {
+				$grown[ $name ] = $delta;
+			}
+		}
+		ksort( $grown );
+		// Lifecycle's two network hooks, and one admin_init callback from Core\Privacy. No front-end hook grows.
+		$this->assertSame(
+			array(
+				'admin_init'           => 1,
+				'wp_initialize_site'   => 1,
+				'wp_uninitialize_site' => 1,
+			),
+			$grown
+		);
+		// The text is offered only once admin_init runs, so registering adds no entry. An earlier test may have left one.
+		$this->assertSame( $policy_before, $this->count_our_policy_entries() );
+	}
+
+	private function count_our_policy_entries(): int {
+		return count(
+			array_filter(
+				WP_Privacy_Policy_Content::get_suggested_policy_text(),
+				static fn ( array $entry ): bool => 'Performant SEO Title Testing' === $entry['plugin_name']
+			)
+		);
+	}
+
+	/**
+	 * Callback count per hook name, across every hook in $wp_filter.
+	 *
+	 * @return array<string, int>
+	 */
+	private function callback_counts(): array {
+		global $wp_filter;
+		$counts = array();
+		foreach ( $wp_filter as $name => $hook ) {
+			$counts[ $name ] = array_sum( array_map( 'count', $hook->callbacks ) );
+		}
+		return $counts;
 	}
 }
