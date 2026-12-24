@@ -15,7 +15,7 @@ use WP_UnitTestCase;
  */
 class StringsTest extends WP_UnitTestCase {
 
-	private const WORDS = '/\b(winner|winning|significant|proven|proves|guarantee\w*)\b/i';
+	public const WORDS = '/\b(winner|winning|significant|proven|proves|guarantee\w*)\b/i';
 
 	/**
 	 * Files that must be in the scan. If one of them is missing, the scan has the wrong root.

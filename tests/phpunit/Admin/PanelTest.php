@@ -11,6 +11,7 @@ use Performant\SeoTitleTesting\Admin\Panel;
 use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
+use Performant\SeoTitleTesting\Tests\StringsTest;
 use Performant\SeoTitleTesting\Verdict;
 use WP_UnitTestCase;
 
@@ -46,6 +47,16 @@ class PanelTest extends WP_UnitTestCase {
 	}
 
 	private function panel( array $fields ): string {
+		return $this->render( $this->row( $fields ) );
+	}
+
+	/**
+	 * Stores a test with these fields over the defaults and returns its row.
+	 *
+	 * @param array<string,mixed> $fields The fields that differ from the defaults.
+	 * @return array<string,mixed>
+	 */
+	private function row( array $fields ): array {
 		$id = Tests::create(
 			$fields + array(
 				'post_id'        => 0,
@@ -59,8 +70,17 @@ class PanelTest extends WP_UnitTestCase {
 				'baseline_end'   => '2026-02-14',
 			)
 		);
+		return (array) Tests::get( $id );
+	}
+
+	/**
+	 * Renders the panel for a row.
+	 *
+	 * @param array<string,mixed> $row The row.
+	 */
+	private function render( array $row ): string {
 		ob_start();
-		Panel::render( (array) Tests::get( $id ) );
+		Panel::render( $row );
 		return (string) ob_get_clean();
 	}
 
@@ -112,13 +132,98 @@ class PanelTest extends WP_UnitTestCase {
 	private function finished( string $verdict, array $numbers = self::NUMBERS ): string {
 		$result = Verdict::compute( $numbers );
 		$this->assertSame( $verdict, $result['verdict'] );
+		return $this->finished_panel( $numbers );
+	}
+
+	/**
+	 * The panel of a finished test with these numbers, without checking which verdict they give.
+	 *
+	 * @param array<string,int|float> $numbers The numbers.
+	 */
+	private function finished_panel( array $numbers ): string {
 		return $this->panel(
 			array(
 				'state'      => 'finished',
 				'test_start' => '2026-03-06',
 				'test_end'   => '2026-03-19',
-			) + $numbers + $result
+			) + $numbers + Verdict::compute( $numbers )
 		);
+	}
+
+	/**
+	 * One set of numbers for each verdict of F5 (the six of Verdict::label()).
+	 *
+	 * @return array<string,array{0:string,1:array<string,int|float>}>
+	 */
+	public function verdict_numbers(): array {
+		return array(
+			'higher'         => array( 'higher', self::NUMBERS ),
+			'lower'          => array( 'lower', array_merge( self::NUMBERS, array( 'page_test_clicks' => 50 ) ) ),
+			'unclear'        => array( 'unclear', array_merge( self::NUMBERS, array( 'page_test_clicks' => 105 ) ) ),
+			'position-moved' => array( 'position-moved', array_merge( self::NUMBERS, array( 'page_test_pos' => 7.0 ) ) ),
+			'too-little'     => array( 'too-little', array_merge( self::NUMBERS, array( 'page_test_clicks' => 5 ) ) ),
+			'no-data'        => array( 'no-data', array_merge( self::NUMBERS, array( 'page_base_impr' => 0 ) ) ),
+		);
+	}
+
+	/**
+	 * Every verdict's panel has the limits paragraph and no forbidden word (SPEC §6.1).
+	 *
+	 * @dataProvider verdict_numbers
+	 *
+	 * @param string                  $verdict The verdict the numbers give.
+	 * @param array<string,int|float> $numbers The numbers.
+	 */
+	public function test_every_verdict_panel_has_limits_and_no_forbidden_word( string $verdict, array $numbers ) {
+		$html = $this->finished( $verdict, $numbers );
+		$this->assertStringContainsString( esc_html( Verdict::limits() ), $html );
+		$this->assertDoesNotMatchRegularExpression( StringsTest::WORDS, wp_strip_all_tags( $html ) );
+	}
+
+	public function test_higher_sentence_matches_spec_example() {
+		// SPEC F5 worked example: d is 0.0190, range 0.5 to 3.3 points.
+		$html = $this->finished(
+			'higher',
+			array(
+				'page_base_clicks' => 80,
+				'page_base_impr'   => 2000,
+				'page_test_clicks' => 120,
+				'page_test_impr'   => 2000,
+				'rest_base_clicks' => 1000,
+				'rest_base_impr'   => 50000,
+				'rest_test_clicks' => 1050,
+				'rest_test_impr'   => 50000,
+				'page_base_pos'    => 5.20,
+				'page_test_pos'    => 5.40,
+			)
+		);
+		$this->assertStringContainsString( esc_html( "1.9 points higher than the rest of the site's change (range 0.5 to 3.3)." ), $html );
+	}
+
+	public function test_one_panel_within_query_budget() {
+		global $wpdb;
+		$row = $this->row(
+			array(
+				'state'      => 'finished',
+				'test_start' => '2026-03-06',
+				'test_end'   => '2026-03-19',
+			) + self::NUMBERS + Verdict::compute( self::NUMBERS )
+		);
+		if ( ! defined( 'SAVEQUERIES' ) ) {
+			define( 'SAVEQUERIES', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
+		}
+		$wpdb->queries = array();
+		$wpdb->flush();
+		$this->render( $row );
+
+		$ours = 0;
+		foreach ( (array) $wpdb->queries as $query ) {
+			if ( false !== strpos( (string) $query[0], Lifecycle::table() ) || false !== strpos( (string) $query[0], 'perftitle_' ) ) {
+				++$ours;
+			}
+		}
+		// SPEC §10 ceiling of 8 queries of ours, applied to one panel (the 500-test screen is ScreenBudgetTest).
+		$this->assertLessThanOrEqual( 8, $ours );
 	}
 
 	public function test_result_in_order_with_limits() {
