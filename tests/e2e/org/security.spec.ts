@@ -8,7 +8,7 @@ import { setPluginStatus } from '../utils/main-flow';
 // refusals: anonymous, a subscriber with their own valid nonce, and the administrator with a missing
 // or wrong one. tests/e2e/fixtures/security-probe.php lists our hooks and routes, and gives a user's
 // own nonce for an action (`nonce_for`).
-const REST: string[] = [ '/performant-title/v1', '/performant-title/v1/tests/preview', '/performant-title/v1/tests', '/performant-title/v1/google/key', '/performant-title/v1/google/properties', '/performant-title/v1/google/property', '/performant-title/v1/tests/(?P<id>\\d+)/keep', '/performant-title/v1/tests/(?P<id>\\d+)/restore', '/performant-title/v1/tests/(?P<id>\\d+)' ];
+const REST: string[] = [ '/performant-title/v1', '/performant-title/v1/tests/preview', '/performant-title/v1/tests', '/performant-title/v1/google/key', '/performant-title/v1/google/properties', '/performant-title/v1/google/property', '/performant-title/v1/check', '/performant-title/v1/check/cancel', '/performant-title/v1/status', '/performant-title/v1/settings', '/performant-title/v1/tests/(?P<id>\\d+)/keep', '/performant-title/v1/tests/(?P<id>\\d+)/restore', '/performant-title/v1/tests/(?P<id>\\d+)' ];
 const AJAX: string[] = [];
 const ADMIN_POST: string[] = [];
 
