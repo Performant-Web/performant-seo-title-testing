@@ -226,4 +226,42 @@ class ScreenTest extends WP_UnitTestCase {
 		update_option( 'perftitle_keep_data', '1', false );
 		$this->assertMatchesRegularExpression( '/data-perftitle-keep\s+checked/', $this->render() );
 	}
+
+	/**
+	 * With three failures the header and the open test's panel both offer Check now. screen.js binds each button to the
+	 * checking span and the cancel button in its own parent, and to the notice as that parent's next sibling; pin that.
+	 */
+	public function test_failing_test_has_one_check_set_per_block() {
+		$id   = $this->make(
+			array(
+				'state'      => 'waiting',
+				'fail_count' => 3,
+				'last_error' => '500',
+			)
+		);
+		$_GET = array( 'test' => $id );
+		$html = $this->render();
+		$this->assertStringContainsString( 'The daily check has failed 3 times: 500', $html );
+
+		$dom = new \DOMDocument();
+		libxml_use_internal_errors( true );
+		$dom->loadHTML( '<?xml encoding="utf-8" ?><div>' . $html . '</div>' );
+		libxml_clear_errors();
+		$xpath   = new \DOMXPath( $dom );
+		$buttons = $xpath->query( '//*[@data-perftitle-check]' );
+		$this->assertSame( 2, $buttons->length );
+		// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM's own property names are camelCase.
+		foreach ( $buttons as $button ) {
+			$block = $button->parentNode;
+			$this->assertSame( 1, $xpath->query( './/*[@data-perftitle-checking]', $block )->length );
+			$this->assertSame( 1, $xpath->query( './/*[@data-perftitle-cancel]', $block )->length );
+			$next = $block->nextSibling;
+			while ( $next && XML_ELEMENT_NODE !== $next->nodeType ) {
+				$next = $next->nextSibling;
+			}
+			$this->assertInstanceOf( \DOMElement::class, $next );
+			$this->assertTrue( $next->hasAttribute( 'data-perftitle-notice' ) );
+		}
+		// phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+	}
 }
