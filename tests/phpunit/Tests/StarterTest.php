@@ -7,6 +7,8 @@
 
 namespace Performant\SeoTitleTesting\Tests\Tests;
 
+use Performant\SeoTitleTesting\Google\Client;
+use Performant\SeoTitleTesting\Google\Token;
 use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
@@ -42,18 +44,56 @@ class StarterTest extends WP_UnitTestCase {
 		update_option( 'perftitle_google_key', 'k' );
 		update_option( 'perftitle_google_property', 'sc-domain:example.org' );
 		Periods::freeze( strtotime( '2026-03-02 20:00:00 UTC' ) );
-		$this->requests = array();
+		Token::cache( 'tok' );
+		$this->google       = array( 200, '{}' );
+		$this->google_calls = 0;
+		$this->requests     = array();
 		add_filter( 'pre_http_request', array( $this, 'fake_http' ), 10, 3 );
 	}
 
 	public function tear_down() {
 		Periods::freeze( null );
+		Token::forget();
+		delete_option( Lifecycle::STATE_OPTION );
 		remove_filter( 'pre_http_request', array( $this, 'fake_http' ), 10 );
 		parent::tear_down();
 	}
 
+	/**
+	 * What Google answers to the query: status and body.
+	 *
+	 * @var array{0: int, 1: string}
+	 */
+	private $google = array( 200, '{}' );
+
+	/**
+	 * The last body sent to Google.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private $google_body = array();
+
+	/**
+	 * Calls made to Google.
+	 *
+	 * @var int
+	 */
+	private $google_calls = 0;
+
 	public function fake_http( $pre, $args, $url ) {
-		unset( $args );
+		if ( 0 === strpos( $url, Client::API ) ) {
+			++$this->google_calls;
+			$this->google_body = json_decode( (string) $args['body'], true );
+			return array(
+				'headers'  => array(),
+				'body'     => $this->google[1],
+				'response' => array(
+					'code'    => $this->google[0],
+					'message' => '',
+				),
+				'cookies'  => array(),
+			);
+		}
 		$i                = count( $this->requests );
 		$this->requests[] = $url;
 		$body             = $this->bodies[ min( $i, count( $this->bodies ) - 1 ) ] ?? '<title>Old Title &#8211; Site</title>';
@@ -226,5 +266,68 @@ class StarterTest extends WP_UnitTestCase {
 			)
 		);
 		$this->assertSame( 'perftitle_full', $this->code( Starter::start( (string) $id, 'New', 14 ) ) );
+	}
+
+	public function test_preview_numbers_from_google() {
+		$id           = self::factory()->post->create();
+		$this->google = array(
+			200,
+			'{"rows":[{"keys":["2026-02-03"],"clicks":3,"impressions":40},{"keys":["2026-02-16"],"clicks":4,"impressions":10},{"keys":["2026-03-01"],"clicks":1,"impressions":5}]}',
+		);
+		$queries      = get_num_queries();
+		$preview      = Starter::preview( (string) $id );
+		$this->assertLessThanOrEqual( 5, get_num_queries() - $queries );
+		$this->assertCount( 1, $this->requests );
+		$this->assertSame( 1, $this->google_calls, 'One to Google; the token is cached.' );
+		$this->assertSame( '2026-02-02', $this->google_body['startDate'] );
+		$this->assertSame( '2026-03-01', $this->google_body['endDate'] );
+		$this->assertSame( 'web', $this->google_body['type'] );
+		$filter = $this->google_body['dimensionFilterGroups'][0]['filters'][0];
+		$this->assertSame( array( 'page', 'equals', get_permalink( $id ) ), array( $filter['dimension'], $filter['operator'], $filter['expression'] ) );
+		$this->assertSame(
+			array(
+				14 => array(
+					'clicks'      => 5,
+					'impressions' => 15,
+				),
+				28 => array(
+					'clicks'      => 8,
+					'impressions' => 55,
+				),
+			),
+			$preview['numbers']
+		);
+	}
+
+	public function test_preview_numbers_failures_refuse_nothing() {
+		$id           = self::factory()->post->create();
+		$this->google = array( 500, '' );
+		$preview      = Starter::preview( (string) $id );
+		$this->assertSame( '500', $preview['numbers_error'] );
+		$this->assertArrayNotHasKey( 'numbers', $preview );
+		$this->assertArrayHasKey( 'original_title', $preview );
+
+		$this->google = array( 429, '{}' );
+		$this->assertSame( "Google's limit for this property is used up for now", Starter::preview( (string) $id )['numbers_error'] );
+
+		$this->google = array( 403, '{}' );
+		$this->assertSame( 'The key no longer has access to this property', Starter::preview( (string) $id )['numbers_error'] );
+		$state = json_decode( (string) get_option( Lifecycle::STATE_OPTION ), true );
+		$this->assertNotEmpty( $state['google_403'] );
+
+		$this->google = array( 200, '{}' );
+		$this->assertSame( 0, Starter::preview( (string) $id )['numbers'][14]['clicks'] );
+		$state = json_decode( (string) get_option( Lifecycle::STATE_OPTION ), true );
+		$this->assertArrayNotHasKey( 'google_403', $state );
+	}
+
+	public function test_preview_not_connected_makes_no_google_call() {
+		$id = self::factory()->post->create();
+		delete_option( 'perftitle_google_key' );
+		$preview = Starter::preview( (string) $id );
+		$this->assertArrayNotHasKey( 'numbers', $preview );
+		$this->assertArrayNotHasKey( 'numbers_error', $preview );
+		$this->assertCount( 1, $this->requests );
+		$this->assertSame( 0, $this->google_calls );
 	}
 }

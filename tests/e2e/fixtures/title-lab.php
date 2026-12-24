@@ -15,6 +15,7 @@
  * - `late-title`: an output buffer replaces the text of the first `<title>` with `Lab Late Title`;
  * - option `token` (`issued`, `refused` or `timeout`): what oauth2.googleapis.com/token answers (no request leaves the site);
  * - option `sites` (`domain`, `prefix`, `two-prefixes`, `none`, `disabled`, `timeout`): what www.googleapis.com/webmasters/v3/sites answers for the dev site's home;
+ * - option `analytics` (`clicks`, `impressions`): the one day, yesterday, that the Search Analytics query for a page answers with (no option: no rows);
  * - option `now`: a UTC timestamp, given to Periods::freeze() so Pacific dates are fixed.
  *
  * @package Performant\SeoTitleTesting
@@ -192,6 +193,37 @@ add_filter(
 			'response' => array(
 				'code'    => $disabled ? 403 : 200,
 				'message' => $disabled ? 'Forbidden' : 'OK',
+			),
+			'cookies'  => array(),
+		);
+	},
+	10,
+	3
+);
+
+add_filter(
+	'pre_http_request',
+	static function ( $pre, $args, $url ) {
+		unset( $args );
+		if ( false === strpos( $url, 'https://www.googleapis.com/webmasters/v3/sites/' ) || ! str_ends_with( $url, '/searchAnalytics/query' ) ) {
+			return $pre;
+		}
+		$lab  = (array) get_option( 'perftitle_lab', array() );
+		$rows = array();
+		if ( isset( $lab['analytics'] ) ) {
+			$yesterday = Performant\SeoTitleTesting\Periods::baseline( Performant\SeoTitleTesting\Periods::today(), 14 )[1];
+			$rows[]    = array(
+				'keys'        => array( $yesterday ),
+				'clicks'      => (int) $lab['analytics']['clicks'],
+				'impressions' => (int) $lab['analytics']['impressions'],
+			);
+		}
+		return array(
+			'headers'  => array(),
+			'body'     => (string) wp_json_encode( array( 'rows' => $rows ) ),
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
 			),
 			'cookies'  => array(),
 		);

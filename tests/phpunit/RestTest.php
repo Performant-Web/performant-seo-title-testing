@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting\Tests;
 
+use Performant\SeoTitleTesting\Google\Token;
 use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Tests;
 use WP_REST_Request;
@@ -31,6 +32,7 @@ class RestTest extends WP_UnitTestCase {
 		$wpdb->query( 'DELETE FROM ' . Lifecycle::table() ); // phpcs:ignore WordPress.DB
 		update_option( 'perftitle_google_key', 'k' );
 		update_option( 'perftitle_google_property', 'p' );
+		Token::cache( 'tok' );
 		$this->hosts = array();
 		add_filter(
 			'pre_http_request',
@@ -106,7 +108,9 @@ class RestTest extends WP_UnitTestCase {
 		// SPEC §10 counts the queries of ours: those on our table. WordPress's own post, meta and option queries are not ours.
 		$ours = array_filter( $log, fn( $sql ) => str_contains( $sql, 'perftitle_tests' ) );
 		$this->assertLessThanOrEqual( 12, count( $ours ), implode( "\n", $log ) );
-		$this->assertSame( array( wp_parse_url( home_url(), PHP_URL_HOST ) ), array_values( array_unique( $this->hosts ) ) );
+		// The site, and Google once for the preview's numbers (SPEC §10).
+		$this->assertSame( array( wp_parse_url( home_url(), PHP_URL_HOST ), 'www.googleapis.com' ), array_values( array_unique( $this->hosts ) ) );
+		$this->assertSame( 1, count( array_keys( $this->hosts, 'www.googleapis.com', true ) ) );
 	}
 
 	public function test_bad_days() {
