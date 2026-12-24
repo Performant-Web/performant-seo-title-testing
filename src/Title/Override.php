@@ -19,6 +19,9 @@ final class Override {
 	 * Add the callbacks on a front-end request when at least one title is applied.
 	 */
 	public static function register(): void {
+		// No REST check here: this runs on plugins_loaded, before WordPress knows a request is REST (REST_REQUEST is
+		// set in parse_request). A REST response prints no <title> and is never is_singular(), so the callback
+		// returns its input unchanged there, at +0 queries.
 		if ( is_admin() || wp_doing_cron() || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
 			return;
 		}
@@ -26,7 +29,7 @@ final class Override {
 			return;
 		}
 		add_filter( 'pre_get_document_title', array( self::class, 'escaped' ), self::PRIORITY );
-		// Checked in the source of Yoast SEO 29.2 and Rank Math 1.0.285 (SPEC §15.2): both escape after
+		// Checked in the source of Yoast SEO 29.1 and Rank Math 1.0.285 (SPEC §15.2): both escape after
 		// their own filter, so these two take plain text.
 		add_filter( 'wpseo_title', array( self::class, 'plain' ), self::PRIORITY );
 		add_filter( 'rank_math/frontend/title', array( self::class, 'plain' ), self::PRIORITY );
