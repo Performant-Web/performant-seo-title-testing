@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting;
 
+use Performant\SeoTitleTesting\Jobs\DailyJob;
 use Performant\SeoTitleTesting\Title\Store;
 use WP_Error;
 
@@ -303,8 +304,8 @@ final class Tests {
 		if ( ! (int) $row['applied'] ) {
 			return self::refuse( 'perftitle_not_applied', 'This test no longer applies its title.' );
 		}
-		$now = self::now();
-		self::transition(
+		$now     = self::now();
+		$stopped = self::transition(
 			$id,
 			array( self::UNCONFIRMED, self::WAITING, self::MEASURING ),
 			array(
@@ -313,6 +314,9 @@ final class Tests {
 				'finished_at' => $now,
 			)
 		);
+		if ( $stopped ) {
+			DailyJob::halt();
+		}
 		self::update(
 			$id,
 			array(
@@ -341,13 +345,14 @@ final class Tests {
 	public static function on_deleted_post( $post_id ): void {
 		$now     = self::now();
 		$applied = null;
+		$halted  = false;
 		foreach ( self::for_post( (int) $post_id ) as $row ) {
 			$running = in_array( $row['state'], array( self::UNCONFIRMED, self::WAITING, self::MEASURING ), true );
 			if ( (int) $row['applied'] ) {
 				$applied = array( $row, $running );
 			}
 			if ( $running ) {
-				self::transition(
+				$halted = self::transition(
 					(int) $row['id'],
 					array( $row['state'] ),
 					array(
@@ -355,7 +360,7 @@ final class Tests {
 						'stop_reason' => self::STOP_PAGE_GONE,
 						'finished_at' => $now,
 					)
-				);
+				) || $halted;
 			}
 			$fields = array(
 				'applied'  => 0,
@@ -367,6 +372,9 @@ final class Tests {
 			self::update( (int) $row['id'], $fields );
 		}
 		Store::recount();
+		if ( $halted ) {
+			DailyJob::halt();
+		}
 		if ( $applied ) {
 			Store::log( (int) $applied[0]['id'], (int) $post_id, $applied[1] ? 'stopped' : 'restored', (string) $applied[0]['test_title'], '', $applied[1] ? self::STOP_PAGE_GONE : '' );
 		}

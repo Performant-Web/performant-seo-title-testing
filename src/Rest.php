@@ -10,6 +10,7 @@ namespace Performant\SeoTitleTesting;
 use Performant\SeoTitleTesting\Google\Credentials;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Google\Token;
+use Performant\SeoTitleTesting\Jobs\DailyJob;
 use Performant\SeoTitleTesting\Tests\Starter;
 use WP_Error;
 use WP_REST_Request;
@@ -72,6 +73,7 @@ final class Rest {
 			)
 		);
 		self::google_routes();
+		self::check_routes();
 		$id = array(
 			'type'              => 'integer',
 			'sanitize_callback' => 'absint',
@@ -132,6 +134,62 @@ final class Rest {
 				)
 			);
 		}
+	}
+
+	/**
+	 * The daily check's routes (SPEC §9).
+	 */
+	private static function check_routes(): void {
+		$routes = array(
+			array( '/check', WP_REST_Server::CREATABLE, 'check' ),
+			array( '/check/cancel', WP_REST_Server::CREATABLE, 'check_cancel' ),
+			array( '/status', WP_REST_Server::READABLE, 'status' ),
+		);
+		foreach ( $routes as $route ) {
+			register_rest_route(
+				self::NAMESPACE,
+				$route[0],
+				array(
+					'methods'             => $route[1],
+					'callback'            => array( self::class, $route[2] ),
+					'permission_callback' => array( self::class, 'allowed' ),
+				)
+			);
+		}
+	}
+
+	/**
+	 * POST /check: start a check now.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function check() {
+		if ( ! Lifecycle::ensure() ) {
+			return self::no_table();
+		}
+		$started = DailyJob::start();
+		if ( is_wp_error( $started ) ) {
+			return $started;
+		}
+		return new WP_REST_Response( array( 'check' => Core\Jobs::status( DailyJob::JOB ) ), 202 );
+	}
+
+	/**
+	 * POST /check/cancel: 200 even when none runs.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public static function check_cancel() {
+		return new WP_REST_Response( array( 'cancelled' => DailyJob::cancel() ), 200 );
+	}
+
+	/**
+	 * GET /status.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public static function status() {
+		return new WP_REST_Response( array( 'check' => DailyJob::status() ), 200 );
 	}
 
 	/**

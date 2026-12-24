@@ -52,6 +52,7 @@ class StarterTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		wp_clear_scheduled_hook( 'perftitle_daily_check' );
 		Periods::freeze( null );
 		Token::forget();
 		delete_option( Lifecycle::STATE_OPTION );
@@ -127,6 +128,7 @@ class StarterTest extends WP_UnitTestCase {
 		$this->assertSame( '14', (string) $row['length_days'] );
 		$this->assertSame( 'waiting', $row['state'] );
 		$this->assertNotEmpty( $row['seen_at'] );
+		$this->assertCount( 1, _get_cron_array() ? array_filter( _get_cron_array(), fn( $e ) => isset( $e['perftitle_daily_check'] ) ) : array() );
 		$this->assertSame( 'New Title', get_post_meta( $id, Store::META_KEY, true )['title'] );
 		$this->assertSame( $id, get_post_meta( $id, Store::META_KEY, true )['post_id'] );
 		$this->assertCount( 3, $this->requests );
