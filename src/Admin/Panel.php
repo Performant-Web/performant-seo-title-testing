@@ -206,7 +206,7 @@ final class Panel {
 	 *
 	 * @param array<string, mixed> $row A test row.
 	 */
-	private static function title_after_restore( array $row ): string {
+	public static function title_after_restore( array $row ): string {
 		$prior = $row['prior_test_id'] ? Tests::get( (int) $row['prior_test_id'] ) : null;
 		return (string) ( $prior ? $prior['test_title'] : $row['original_title'] );
 	}

@@ -52,15 +52,24 @@ final class DailyJob {
 		if ( ! $test ) {
 			return new WP_Error( 'perftitle_no_test', 'No test is running.', array( 'status' => 409 ) );
 		}
-		$args = array(
+		if ( ! Jobs::start( self::JOB, self::progress_for( $test ) ) ) {
+			return new WP_Error( 'perftitle_busy', 'A check is already running.', array( 'status' => 409 ) );
+		}
+		return true;
+	}
+
+	/**
+	 * The progress a check of this test starts from.
+	 *
+	 * @param array<string, mixed> $test The row.
+	 * @return array<string, mixed>
+	 */
+	public static function progress_for( array $test ): array {
+		return array(
 			'test_id' => (int) $test['id'],
 			'step'    => 1,
 			'state'   => (string) $test['state'],
 		);
-		if ( ! Jobs::start( self::JOB, $args ) ) {
-			return new WP_Error( 'perftitle_busy', 'A check is already running.', array( 'status' => 409 ) );
-		}
-		return true;
 	}
 
 	/**

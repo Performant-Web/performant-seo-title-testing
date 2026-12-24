@@ -439,6 +439,20 @@ final class Tests {
 	}
 
 	/**
+	 * Every test, newest first (the table is capped, so this is bounded); for the command line.
+	 *
+	 * @param string $state Only this state, or an empty string for all.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function all( string $state = '' ): array {
+		$cap = max( 1, (int) apply_filters( 'perftitle_max_tests', self::DEFAULT_CAP ) );
+		if ( '' === $state ) {
+			return self::rows( 'ORDER BY started_at DESC, id DESC LIMIT %d', array( $cap ) );
+		}
+		return self::rows( 'WHERE state = %s ORDER BY started_at DESC, id DESC LIMIT %d', array( $state, $cap ) );
+	}
+
+	/**
 	 * How many tests are in each state, in one query.
 	 *
 	 * @return array<string, int> State => count; states with no test are missing.
