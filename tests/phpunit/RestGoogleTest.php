@@ -245,6 +245,44 @@ class RestGoogleTest extends WP_UnitTestCase {
 		$this->assertSame( 1, \Performant\SeoTitleTesting\Core\Events::count( 'title_change' ) );
 	}
 
+	public function test_a_key_over_16_kb_is_refused_before_any_request() {
+		// A valid key of exactly 16385 bytes (one past the cap): it is not cut short by the read, so only the size check can refuse it.
+		$pad = 16385 - strlen( $this->key_json( array( 'padding' => '' ) ) );
+		$key = $this->key_json( array( 'padding' => str_repeat( 'a', $pad ) ) );
+		$this->assertSame( 16385, strlen( $key ) );
+		$response = $this->call( 'POST', 'key', array( 'key' => $key ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perftitle_bad_key', $response->get_data()['code'] );
+		$this->assertStringContainsString( '16 KB', (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame( array(), $this->urls );
+		$this->assertFalse( Property::has_key() );
+	}
+
+	public function test_an_uploaded_key_file_connects_like_pasted_text() {
+		$this->sites = array( 200, '{"siteEntry":[{"siteUrl":"sc-domain:' . wp_parse_url( home_url(), PHP_URL_HOST ) . '"}]}' );
+		$path        = wp_tempnam( 'perftitle-key' );
+		file_put_contents( $path, $this->key_json() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- A temp file in a test.
+		$request = new WP_REST_Request( 'POST', '/performant-title/v1/google/key' );
+		$request->set_file_params(
+			array(
+				'key_file' => array(
+					'name'     => 'key.json',
+					'type'     => 'application/json',
+					'tmp_name' => $path,
+					'error'    => 0,
+					'size'     => filesize( $path ),
+				),
+			)
+		);
+		$response = rest_do_request( $request );
+		unlink( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Our own temp file.
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'connected', $response->get_data()['state'] );
+		$this->assertSame( 'chosen', Property::step4()['code'] );
+		$this->assertTrue( Property::has_key() );
+		$this->assertSame( 1, count( array_filter( $this->urls, fn( $u ) => Token::URL === $u ) ) );
+	}
+
 	public function test_a_subscriber_gets_403_and_nobody_gets_401_on_every_route() {
 		$routes = array(
 			array( 'POST', 'key' ),
