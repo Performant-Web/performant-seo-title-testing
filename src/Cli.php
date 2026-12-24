@@ -103,12 +103,101 @@ final class Cli {
 	}
 
 	/**
+	 * Remove the plugin's data from every site of a network, 100 sites at a time, as uninstall would.
+	 * Safe to run again after an interruption.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--network]
+	 * : Required: run on every site of the network.
+	 *
+	 * @param array<int, string>   $args  Positional arguments.
+	 * @param array<string, mixed> $assoc Options.
+	 */
+	public function cleanup( $args, $assoc ): void {
+		unset( $args );
+		$this->finish( $this->do_cleanup( $assoc ) );
+	}
+
+	/**
+	 * The cleanup's work (SPEC §14, F8).
+	 *
+	 * @param array<string, mixed> $assoc Options.
+	 * @return array{code: int, lines: list<string>}
+	 */
+	public function do_cleanup( array $assoc ): array {
+		if ( ! is_multisite() ) {
+			return $this->result( 2, 'This site is not part of a network.' );
+		}
+		if ( empty( $assoc['network'] ) ) {
+			return $this->result( 2, 'Use --network: cleanup runs on every site of the network.' );
+		}
+		$failed  = array();
+		$cleaned = 0;
+		for ( $offset = 0; ; $offset += 100 ) {
+			$ids = get_sites(
+				array(
+					'fields'  => 'ids',
+					'number'  => 100,
+					'offset'  => $offset,
+					'orderby' => 'id',
+					'order'   => 'ASC',
+				)
+			);
+			if ( ! $ids ) {
+				break;
+			}
+			foreach ( $ids as $id ) {
+				$why = $this->cleanup_site( (int) $id );
+				if ( '' === $why ) {
+					++$cleaned;
+				} else {
+					$failed[] = 'Site ' . $id . ': ' . $why;
+				}
+			}
+		}
+		if ( $failed ) {
+			return array(
+				'code'  => 1,
+				'lines' => $failed,
+			);
+		}
+		update_site_option( Lifecycle::CLEANED_OPTION, 1 );
+		return $this->result( 0, 'Cleaned ' . $cleaned . ' sites.' );
+	}
+
+	/**
+	 * Clean one site; the reason it failed, or an empty string.
+	 *
+	 * @param int $id Site id.
+	 */
+	private function cleanup_site( int $id ): string {
+		$why = '';
+		switch_to_blog( $id );
+		try {
+			$keep = (bool) get_option( Lifecycle::KEEP_DATA_OPTION );
+			Lifecycle::uninstall_site();
+			if ( ! $keep && Lifecycle::table_exists() ) {
+				$why = 'The table is still there.';
+			}
+		} catch ( \Throwable $e ) {
+			$why = $e->getMessage();
+		}
+		restore_current_blog();
+		return $why;
+	}
+
+	/**
 	 * The list's work.
 	 *
 	 * @param array<string, mixed> $assoc Options.
 	 * @return array{code: int, lines: list<string>, items?: list<array<string, mixed>>}
 	 */
 	public function do_list( array $assoc ): array {
+		if ( Lifecycle::cleaned() ) {
+			return $this->result( 1, Lifecycle::cleaned_text() );
+		}
+		Lifecycle::catch_up();
 		if ( ! Lifecycle::ensure() ) {
 			return $this->no_table();
 		}
@@ -144,6 +233,10 @@ final class Cli {
 	 * @return array{code: int, lines: list<string>, items?: list<array<string, mixed>>}
 	 */
 	public function do_show( array $args, array $assoc ): array {
+		if ( Lifecycle::cleaned() ) {
+			return $this->result( 1, Lifecycle::cleaned_text() );
+		}
+		Lifecycle::catch_up();
 		if ( ! Lifecycle::ensure() ) {
 			return $this->no_table();
 		}
@@ -176,6 +269,10 @@ final class Cli {
 	 * @return array{code: int, lines: list<string>}
 	 */
 	public function do_check(): array {
+		if ( Lifecycle::cleaned() ) {
+			return $this->result( 1, Lifecycle::cleaned_text() );
+		}
+		Lifecycle::catch_up();
 		if ( ! Lifecycle::ensure() ) {
 			return $this->no_table();
 		}
@@ -211,6 +308,10 @@ final class Cli {
 	 * @return array{code: int, lines: list<string>}
 	 */
 	public function do_restore( array $args, array $assoc, callable $confirm ): array {
+		if ( Lifecycle::cleaned() ) {
+			return $this->result( 1, Lifecycle::cleaned_text() );
+		}
+		Lifecycle::catch_up();
 		if ( ! Lifecycle::ensure() ) {
 			return $this->no_table();
 		}

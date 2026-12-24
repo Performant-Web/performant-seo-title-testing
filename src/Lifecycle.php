@@ -23,6 +23,7 @@ final class Lifecycle {
 	public const STATE_OPTION       = 'perftitle_state';
 	public const KEEP_DATA_OPTION   = 'perftitle_keep_data';
 	public const CLEANED_OPTION     = 'perftitle_cleaned';
+	public const DEACTIVATED_OPTION = 'perftitle_deactivated_at';
 	private const TABLE_NAME_SUFFIX = 'perftitle_tests';
 	private const KEPT_OPTIONS      = array( Store::APPLIED_OPTION, self::VERSION_OPTION, 'perftitle_events' );
 
@@ -62,8 +63,10 @@ final class Lifecycle {
 	 */
 	public static function activate( bool $network_wide = false ): void {
 		if ( $network_wide ) {
+			delete_site_option( self::CLEANED_OPTION );
 			return;
 		}
+		delete_site_option( self::CLEANED_OPTION );
 		self::ensure();
 		self::recount_and_stop();
 	}
@@ -95,11 +98,55 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Deactivation stops the daily check and removes its schedule (§14).
+	 * Deactivation stops the daily check and removes its schedule (§14). A network deactivation
+	 * visits no other site: it stores the time, and each site catches up when it next looks.
+	 *
+	 * @param bool $network_wide Whether deactivated for the whole network.
 	 */
-	public static function deactivate(): void {
+	public static function deactivate( bool $network_wide = false ): void {
 		Jobs::cancel( DailyJob::JOB );
 		Jobs::unschedule( DailyJob::HOOK );
+		if ( $network_wide ) {
+			update_site_option( self::DEACTIVATED_OPTION, Periods::now()->format( 'Y-m-d H:i:s' ) );
+		}
+	}
+
+	/**
+	 * On this site, do what activation does once per network deactivation newer than this site's mark.
+	 * Called from our screen, our WP-CLI commands and the daily-check hook; never from a front-end request.
+	 */
+	public static function catch_up(): void {
+		if ( ! is_multisite() || self::cleaned() ) {
+			return;
+		}
+		$at = (string) get_site_option( self::DEACTIVATED_OPTION, '' );
+		if ( '' === $at ) {
+			return;
+		}
+		$state = json_decode( (string) get_option( self::STATE_OPTION, '' ), true );
+		$mark  = is_array( $state ) && isset( $state['caught_up_at'] ) ? (string) $state['caught_up_at'] : '';
+		if ( $at <= $mark ) {
+			return;
+		}
+		if ( self::table_exists() ) {
+			self::recount_and_stop();
+		}
+		Jobs::unschedule( DailyJob::HOOK );
+		self::set_state( 'caught_up_at', $at );
+	}
+
+	/**
+	 * Whether `cleanup --network` removed this network's data (SPEC §14).
+	 */
+	public static function cleaned(): bool {
+		return is_multisite() && (bool) get_site_option( self::CLEANED_OPTION );
+	}
+
+	/**
+	 * The line shown where the plugin has nothing to do because its data was removed.
+	 */
+	public static function cleaned_text(): string {
+		return "This plugin's data was removed from the network. Delete the plugin, or deactivate and activate it to start again";
 	}
 
 	/**
@@ -108,6 +155,9 @@ final class Lifecycle {
 	 * @return bool False when the table is missing after trying; the reason is in `perftitle_state`.
 	 */
 	public static function ensure(): bool {
+		if ( self::cleaned() ) {
+			return false;
+		}
 		if ( (int) get_option( self::VERSION_OPTION, 0 ) >= self::DB_VERSION && self::table_exists() ) {
 			return true;
 		}
@@ -142,6 +192,9 @@ final class Lifecycle {
 	 * @param WP_Site $site The new site.
 	 */
 	public static function on_new_site( WP_Site $site ): void {
+		if ( self::cleaned() ) {
+			return;
+		}
 		switch_to_blog( (int) $site->blog_id );
 		self::ensure();
 		restore_current_blog();

@@ -29,6 +29,26 @@ final class Rest {
 	 */
 	public static function register(): void {
 		add_action( 'rest_api_init', array( self::class, 'routes' ) );
+		add_filter( 'rest_pre_dispatch', array( self::class, 'refuse_when_cleaned' ), 10, 3 );
+	}
+
+	/**
+	 * After `cleanup --network` every route answers 409 (SPEC §14), once the permission check passes.
+	 *
+	 * @param mixed           $result  Short-circuit value.
+	 * @param WP_REST_Server  $server  Server.
+	 * @param WP_REST_Request $request Request.
+	 * @return mixed
+	 */
+	public static function refuse_when_cleaned( $result, $server, $request ) {
+		unset( $server );
+		if ( null !== $result || ! Lifecycle::cleaned() || 0 !== strpos( (string) $request->get_route(), '/' . self::NAMESPACE . '/' ) ) {
+			return $result;
+		}
+		if ( ! self::allowed() ) {
+			return new WP_Error( 'rest_forbidden', __( 'Sorry, you are not allowed to do that.', 'performant-seo-title-testing' ), array( 'status' => rest_authorization_required_code() ) );
+		}
+		return new WP_Error( 'perftitle_cleaned', Lifecycle::cleaned_text(), array( 'status' => 409 ) );
 	}
 
 	/**

@@ -197,4 +197,22 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 'This test no longer applies its title.', $result['lines'][0] );
 		$this->assertSame( 2, $cli->do_restore( array( '99999' ), array( 'yes' => true ), '__return_true' )['code'] );
 	}
+
+	public function test_cleanup_on_a_single_site_is_2() {
+		if ( is_multisite() ) {
+			$this->markTestSkipped( 'Single site only.' );
+		}
+		$result = ( new Cli() )->do_cleanup( array( 'network' => true ) );
+		$this->assertSame( 2, $result['code'] );
+		$this->assertSame( array( 'This site is not part of a network.' ), $result['lines'] );
+	}
+
+	public function test_cleanup_on_a_network_without_the_flag_is_2() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$result = ( new Cli() )->do_cleanup( array() );
+		$this->assertSame( 2, $result['code'] );
+		$this->assertSame( array( 'Use --network: cleanup runs on every site of the network.' ), $result['lines'] );
+	}
 }
