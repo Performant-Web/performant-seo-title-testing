@@ -226,6 +226,10 @@
 	function initCheck( button ) {
 		const wrap = button.parentNode;
 		const progress = wrap.querySelector( '[data-perftitle-checking]' );
+		if ( ! progress ) {
+			// The form's "Check page" button: initForm owns it.
+			return;
+		}
 		const cancel = wrap.querySelector( '[data-perftitle-cancel]' );
 		const box = wrap.nextElementSibling;
 		const reload = () => window.location.reload();
