@@ -8,8 +8,10 @@
 namespace Performant\SeoTitleTesting\Tests;
 
 use DateTimeZone;
+use Performant\SeoTitleTesting\Core\Jobs;
 use Performant\SeoTitleTesting\Google\Client;
 use Performant\SeoTitleTesting\Google\Property;
+use Performant\SeoTitleTesting\Jobs\DailyJob;
 use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
 use Performant\SeoTitleTesting\Title\Reader;
@@ -107,6 +109,7 @@ final class Starter {
 		}
 		Store::set( $post->ID, $title );
 		Store::log( $id, $post->ID, 'applied', $read['title'], $title );
+		Jobs::schedule_daily( DailyJob::HOOK );
 		self::second_read( $id, $post->ID, $title );
 		return Tests::get( $id ) ?? array();
 	}

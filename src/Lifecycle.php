@@ -7,7 +7,9 @@
 
 namespace Performant\SeoTitleTesting;
 
+use Performant\SeoTitleTesting\Core\Jobs;
 use Performant\SeoTitleTesting\Core\Privacy;
+use Performant\SeoTitleTesting\Jobs\DailyJob;
 use Performant\SeoTitleTesting\Title\Store;
 use WP_Site;
 
@@ -86,15 +88,19 @@ final class Lifecycle {
 			)
 		);
 		if ( $stopped ) {
+			DailyJob::halt();
 			$title = (string) $test['test_title'];
 			Store::log( (int) $test['id'], (int) $test['post_id'], 'stopped', $title, $title, Tests::STOP_DEACTIVATED );
 		}
 	}
 
 	/**
-	 * Deactivation does nothing yet (the daily check's schedule arrives with the daily job).
+	 * Deactivation stops the daily check and removes its schedule (§14).
 	 */
-	public static function deactivate(): void {}
+	public static function deactivate(): void {
+		Jobs::cancel( DailyJob::JOB );
+		Jobs::unschedule( DailyJob::HOOK );
+	}
 
 	/**
 	 * Make sure this site has its table at the current version.

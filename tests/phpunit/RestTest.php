@@ -174,4 +174,48 @@ class RestTest extends WP_UnitTestCase {
 			$this->assertSame( array(), $this->hosts );
 		}
 	}
+
+	public function test_check_routes() {
+		$routes = array(
+			array( 'POST', '/check' ),
+			array( 'POST', '/check/cancel' ),
+			array( 'GET', '/status' ),
+		);
+		foreach ( $routes as $route ) {
+			wp_set_current_user( 0 );
+			$this->assertSame( 401, $this->act( ...$route )->get_status() );
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+			$this->assertSame( 403, $this->act( ...$route )->get_status() );
+		}
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		delete_option( 'perftitle_jobs' );
+		delete_option( 'perftitle_lock_daily_check' );
+
+		$none = $this->act( 'POST', '/check' );
+		$this->assertSame( 409, $none->get_status() );
+		$this->assertSame( 'perftitle_no_test', $none->as_error()->get_error_code() );
+		$this->assertSame( array( 'cancelled' => false ), $this->act( 'POST', '/check/cancel' )->get_data() );
+
+		$post = self::factory()->post->create();
+		Tests::create(
+			array(
+				'post_id'        => $post,
+				'url'            => get_permalink( $post ),
+				'original_title' => 'Old',
+				'test_title'     => 'New',
+				'state'          => Tests::WAITING,
+				'length_days'    => 14,
+				'baseline_start' => '2026-05-01',
+				'baseline_end'   => '2026-05-14',
+			)
+		);
+		$this->assertSame( 202, $this->act( 'POST', '/check' )->get_status() );
+		$this->assertTrue( $this->act( 'GET', '/status' )->get_data()['check']['running'] );
+		$busy = $this->act( 'POST', '/check' );
+		$this->assertSame( 409, $busy->get_status() );
+		$this->assertSame( 'perftitle_busy', $busy->as_error()->get_error_code() );
+		$this->assertSame( array( 'cancelled' => true ), $this->act( 'POST', '/check/cancel' )->get_data() );
+		$this->assertFalse( $this->act( 'GET', '/status' )->get_data()['check']['running'] );
+		delete_option( 'perftitle_jobs' );
+	}
 }
