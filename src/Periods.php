@@ -18,7 +18,7 @@ use InvalidArgumentException;
  */
 final class Periods {
 
-	private const PACIFIC = 'America/Los_Angeles';
+	public const PACIFIC = 'America/Los_Angeles';
 
 	/**
 	 * Test lengths the plugin offers (SPEC §8).

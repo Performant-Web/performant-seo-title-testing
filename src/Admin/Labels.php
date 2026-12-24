@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting\Admin;
 
+use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
 
 /**
@@ -49,8 +50,18 @@ final class Labels {
 	 * @param array<string, mixed> $row A test row.
 	 */
 	private static function reason( array $row ): string {
+		return self::stop_reason( (string) $row['stop_reason'], (string) $row['finished_at'] );
+	}
+
+	/**
+	 * A stop reason's label, or an empty string for an unknown reason.
+	 *
+	 * @param string $reason      A stop reason, one of Tests::STOP_*.
+	 * @param string $finished_at When it stopped, UTC (`Y-m-d H:i:s`); used for the title-lost date.
+	 */
+	public static function stop_reason( string $reason, string $finished_at ): string {
 		$stopped = __( 'Stopped', 'performant-seo-title-testing' );
-		switch ( (string) $row['stop_reason'] ) {
+		switch ( $reason ) {
 			case Tests::STOP_OWNER:
 				return __( 'Stopped by you', 'performant-seo-title-testing' );
 			case Tests::STOP_PAGE_GONE:
@@ -58,15 +69,29 @@ final class Labels {
 			case Tests::STOP_URL_CHANGED:
 				return $stopped . ': ' . __( "The page's address changed", 'performant-seo-title-testing' );
 			case Tests::STOP_TITLE_LOST:
-				$when = $row['finished_at'] ? wp_date( get_option( 'date_format' ), (int) strtotime( $row['finished_at'] . ' UTC' ) ) : '';
 				/* translators: %s: a date. */
-				return $stopped . ': ' . sprintf( __( 'The page stopped showing the test title on %s', 'performant-seo-title-testing' ), (string) $when );
+				return $stopped . ': ' . sprintf( __( 'The page stopped showing the test title on %s', 'performant-seo-title-testing' ), self::pacific_date( $finished_at ) );
 			case Tests::STOP_DISCONNECTED:
 				return $stopped . ': ' . __( 'Google was disconnected', 'performant-seo-title-testing' );
 			case Tests::STOP_DEACTIVATED:
 				return $stopped . ': ' . __( 'The plugin was deactivated during the test', 'performant-seo-title-testing' );
 		}
 		return '';
+	}
+
+	/**
+	 * The Pacific day of a UTC time, in the site's date format; empty when there is no time.
+	 *
+	 * @param string $utc UTC time, or ''.
+	 */
+	private static function pacific_date( string $utc ): string {
+		if ( '' === $utc ) {
+			return '';
+		}
+		$pacific = new \DateTimeZone( Periods::PACIFIC );
+		// Noon, so no zone offset in the site's time zone can move the day.
+		$noon = new \DateTimeImmutable( Periods::day( $utc ) . ' 12:00:00', $pacific );
+		return (string) wp_date( get_option( 'date_format' ), $noon->getTimestamp(), $pacific );
 	}
 
 	/**
