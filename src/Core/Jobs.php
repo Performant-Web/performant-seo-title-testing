@@ -193,6 +193,40 @@ final class Jobs {
 	}
 
 	/**
+	 * Uninstall: delete our actions and our group from Action Scheduler (QUALITY §3.1 scans its groups for
+	 * our prefix). It has no call to delete a group, so the one row it made for us goes with a query on its
+	 * table; nothing of another plugin's is touched. Bounded: at most 50 batches of 100 actions.
+	 */
+	public static function forget_group(): void {
+		global $wpdb;
+		if ( function_exists( 'as_get_scheduled_actions' ) && class_exists( 'ActionScheduler' ) ) {
+			try {
+				for ( $batch = 0; $batch < 50; $batch++ ) {
+					$ids = as_get_scheduled_actions(
+						array(
+							'group'    => self::GROUP,
+							'per_page' => 100,
+						),
+						'ids'
+					);
+					if ( ! $ids ) {
+						break;
+					}
+					foreach ( $ids as $id ) {
+						\ActionScheduler::store()->delete_action( (string) $id );
+					}
+				}
+			} catch ( Throwable $e ) {
+				unset( $e ); // Uninstall shows nothing and is not retried (SPEC §14).
+			}
+		}
+		// A plain delete: without Action Scheduler's table it fails quietly (SHOW TABLES would miss the test suite's temporary tables).
+		$quiet = $wpdb->suppress_errors( true );
+		$wpdb->delete( $wpdb->prefix . 'actionscheduler_groups', array( 'slug' => self::GROUP ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Uninstall only.
+		$wpdb->suppress_errors( $quiet );
+	}
+
+	/**
 	 * Call the job's step.
 	 *
 	 * @param string               $name     Job name.

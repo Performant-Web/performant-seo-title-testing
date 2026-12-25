@@ -143,6 +143,25 @@ class UninstallTest extends WP_UnitTestCase {
 		$this->assertSame( '[]', ob_get_clean() );
 	}
 
+	/**
+	 * Action Scheduler has no call to delete a group, and QUALITY §3.1 scans its groups for our prefix: the
+	 * `perftitle` row we made goes, whatever "Keep data" says, and another plugin's group stays.
+	 */
+	public function test_our_action_scheduler_group_goes_and_another_one_stays() {
+		global $wpdb;
+		$groups = $wpdb->prefix . 'actionscheduler_groups';
+		$wpdb->query( "CREATE TEMPORARY TABLE `{$groups}` ( group_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT, slug VARCHAR(255) NOT NULL, PRIMARY KEY (group_id) )" ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "INSERT INTO `{$groups}` (slug) VALUES ('perftitle'), ('woocommerce')" ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		foreach ( array( false, true ) as $keep ) {
+			$this->seed( $keep );
+			$this->run_uninstall();
+			$this->assertSame( array( 'woocommerce' ), $wpdb->get_col( "SELECT slug FROM `{$groups}`" ), 'keep ' . (int) $keep ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->query( "INSERT INTO `{$groups}` (slug) VALUES ('perftitle')" ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+		$wpdb->query( "DROP TEMPORARY TABLE `{$groups}`" ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
 	public function test_keep_data_on_keeps_the_table_meta_and_three_options_but_never_the_key() {
 		$this->seed( true );
 		$this->run_uninstall();
