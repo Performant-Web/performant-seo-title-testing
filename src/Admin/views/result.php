@@ -40,6 +40,7 @@ $perftitle_heads  = array(
 <div class="perftitle-result">
 	<h3><?php echo esc_html( Verdict::label( (string) $perftitle_r['verdict'] ) ); ?></h3>
 	<p><?php echo esc_html( Verdict::text( $perftitle_r ) ); ?></p>
+	<div class="perftitle-numbers">
 	<table class="widefat striped">
 		<thead><tr><td></td>
 		<?php foreach ( $perftitle_heads as $perftitle_head ) : ?>
@@ -65,6 +66,7 @@ $perftitle_heads  = array(
 		<?php endforeach; ?>
 		</tbody>
 	</table>
+	</div>
 	<p>
 	<?php
 	echo esc_html(

@@ -4,3 +4,4 @@
 .perftitle-kept { max-width: 60em; }
 .perftitle-form label { margin-right: 1em; }
 .perftitle-connect { margin-left: .5em; }
+.perftitle-numbers { overflow-x: auto; } /* Eight number columns do not fit a phone; scroll them, not the page. */

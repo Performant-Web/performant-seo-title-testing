@@ -89,7 +89,7 @@ final class TestsTable extends WP_List_Table {
 				'per_page'    => Tests::PER_PAGE,
 			)
 		);
-		$this->_column_headers = array( $this->get_columns(), array(), array(), 'test_title' );
+		$this->_column_headers = array( $this->get_columns(), array(), array(), 'page' );
 	}
 
 	/**

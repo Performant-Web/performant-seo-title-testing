@@ -128,6 +128,15 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/data-colname="On the page now">Test title/', $html );
 	}
 
+	/**
+	 * Release read (#105): WordPress's phone layout keeps the primary column and the ones before it in view, and draws
+	 * a label over every other visible cell; the first column must be the primary one or "Page" covers the headline.
+	 */
+	public function test_first_column_is_the_primary_column() {
+		$this->make( array() );
+		$this->assertMatchesRegularExpression( '/<t[dh] class=[\'"][^\'"]*column-page[^\'"]*column-primary/', $this->render() );
+	}
+
 	public function test_verdict_column_shows_the_label() {
 		$this->make( array( 'verdict' => 'higher' ) );
 		$this->make( array( 'url' => 'https://example.org/b/' ) );
