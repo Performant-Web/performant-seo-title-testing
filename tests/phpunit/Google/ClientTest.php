@@ -11,6 +11,8 @@ use Performant\SeoTitleTesting\Google\Client;
 use Performant\SeoTitleTesting\Google\Credentials;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Google\Token;
+use Performant\SeoTitleTesting\Lifecycle;
+use Performant\SeoTitleTesting\Periods;
 use WP_UnitTestCase;
 
 /**
@@ -219,6 +221,95 @@ class ClientTest extends WP_UnitTestCase {
 		( new Client() )->page_numbers( 'sc-domain:a.test', 'https://a.test/p/' );
 		$this->assertSame( 'final', $this->sent['dataState'] );
 		$this->assertSame( 'web', $this->sent['type'] );
+	}
+
+	/**
+	 * Freezes the clock at 2026-03-02 Pacific for a top_pages() test.
+	 */
+	private function freeze_march(): void {
+		Periods::freeze( strtotime( '2026-03-02 12:00:00 UTC' ) );
+	}
+
+	public function test_top_pages_asks_for_the_page_dimension_over_28_days() {
+		$this->freeze_march();
+		$this->answers = array( array( 200, '{}' ) );
+		( new Client() )->top_pages( 'sc-domain:a.test' );
+		Periods::freeze( null );
+		$this->assertSame( Client::API . '/sites/sc-domain%3Aa.test/searchAnalytics/query', $this->urls[0] );
+		$this->assertSame( 'web', $this->sent['type'] );
+		$this->assertSame( '2026-02-02', $this->sent['startDate'] );
+		$this->assertSame( '2026-03-01', $this->sent['endDate'] );
+		$this->assertSame( array( 'page' ), $this->sent['dimensions'] );
+		$this->assertSame( 50, $this->sent['rowLimit'] );
+		$this->assertArrayNotHasKey( 'dataState', $this->sent );
+		$this->assertArrayNotHasKey( 'dimensionFilterGroups', $this->sent );
+	}
+
+	public function test_top_pages_keeps_google_order_and_rounds_the_numbers() {
+		$this->answers = array(
+			array(
+				200,
+				'{"rows":[{"keys":["https://a.test/b/"],"clicks":9,"impressions":40},{"keys":["https://a.test/"],"clicks":4.6,"impressions":11.2},{"keys":["https://a.test/c"],"clicks":1,"impressions":2}]}',
+			),
+		);
+		$this->assertSame(
+			array(
+				array(
+					'url'         => 'https://a.test/b/',
+					'clicks'      => 9,
+					'impressions' => 40,
+				),
+				array(
+					'url'         => 'https://a.test/',
+					'clicks'      => 5,
+					'impressions' => 11,
+				),
+				array(
+					'url'         => 'https://a.test/c',
+					'clicks'      => 1,
+					'impressions' => 2,
+				),
+			),
+			( new Client() )->top_pages( 'sc-domain:a.test' )
+		);
+	}
+
+	public function test_top_pages_skips_rows_without_an_address_and_gives_empty_for_no_rows() {
+		$this->answers = array( array( 200, '{"rows":[{"keys":[5],"clicks":1},{"clicks":2}]}' ) );
+		$this->assertSame( array(), ( new Client() )->top_pages( 'sc-domain:a.test' ) );
+		$this->answers = array( array( 200, '{}' ) );
+		$this->assertSame( array(), ( new Client() )->top_pages( 'sc-domain:a.test' ) );
+	}
+
+	public function test_top_pages_renews_a_rejected_token_once() {
+		$this->answers = array( array( 401, '{}' ), array( 200, '{"rows":[]}' ) );
+		$this->assertSame( array(), ( new Client() )->top_pages( 'sc-domain:a.test' ) );
+		$this->assertCount( 3, $this->urls );
+	}
+
+	public function test_top_pages_403_sets_the_state_and_returns_the_error() {
+		$this->answers = array( array( 403, '{}' ) );
+		$result        = ( new Client() )->top_pages( 'sc-domain:a.test' );
+		$this->assertWPError( $result );
+		$this->assertSame( '403', $result->get_error_data()['error'] );
+		$state = json_decode( (string) get_option( Lifecycle::STATE_OPTION, '' ), true );
+		$this->assertArrayHasKey( Client::STATE_403, $state );
+	}
+
+	public function test_top_pages_other_errors_change_no_state() {
+		$this->answers = array( array( 500, '{}' ) );
+		$before        = get_option( Lifecycle::STATE_OPTION, '' );
+		$result        = ( new Client() )->top_pages( 'sc-domain:a.test' );
+		$this->assertWPError( $result );
+		$this->assertSame( '500', $result->get_error_data()['error'] );
+		$this->assertSame( $before, get_option( Lifecycle::STATE_OPTION, '' ) );
+	}
+
+	public function test_top_pages_writes_nothing_to_the_database() {
+		$this->answers = array( array( 200, '{"rows":[{"keys":["https://a.test/"],"clicks":1,"impressions":2}]}' ) );
+		$before        = wp_load_alloptions();
+		( new Client() )->top_pages( 'sc-domain:a.test' );
+		$this->assertSame( $before, wp_load_alloptions() );
 	}
 
 	public function test_numbers_with_no_rows_are_zero_and_no_position() {
