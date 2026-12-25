@@ -41,6 +41,7 @@ Google's privacy policy: https://policies.google.com/privacy
 
 = 0.1.0 =
 * In development.
+* The applied title also shows on page 1 of the posts page (v0.2 groundwork; the posts page can't be chosen for a test yet). Page 2 and later keep their titles.
 * On a phone, a test's numbers table scrolls inside its box instead of widening the page, and the tests list no longer draws the "Page" label over the page's name.
 * Adds `wp performant-title list`, `show`, `check` and `restore` for the shell, with exit codes 0 (done), 1 (failed) and 2 (wrong argument).
 * Deleting the plugin removes its data on every site, unless "Keep data" is ticked; the Google key is always deleted.
