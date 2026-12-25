@@ -74,9 +74,25 @@ final class Override {
 	}
 
 	/**
-	 * The applied title of the queried post, only on a singular page.
+	 * The applied title of the queried post, on a singular page and on page 1 of the posts page (SPEC §8 F9).
 	 */
 	private static function queried_title(): string {
-		return is_singular() ? self::applied_title( (int) get_queried_object_id() ) : '';
+		if ( is_singular() || self::is_posts_page() ) {
+			return self::applied_title( (int) get_queried_object_id() );
+		}
+		return '';
+	}
+
+	/**
+	 * Page 1 of the posts page only: page 2 and later are other addresses in Search Console (F9). The options are
+	 * autoloaded, so this costs no query.
+	 */
+	private static function is_posts_page(): bool {
+		$posts_page = (int) get_option( 'page_for_posts' );
+		return is_home()
+			&& ! is_paged()
+			&& 'page' === get_option( 'show_on_front' )
+			&& $posts_page > 0
+			&& (int) get_queried_object_id() === $posts_page;
 	}
 }
