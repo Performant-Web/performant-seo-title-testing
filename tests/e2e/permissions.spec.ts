@@ -41,7 +41,7 @@ test.describe( 'Who may use the screen and the routes', () => {
 		wpCli( 'user delete perftitle_sub --yes' );
 	} );
 
-	test( 'logged out: the screen sends to the login, every route answers 401 or 403', async ( { browser, baseURL } ) => {
+	test( 'logged out: the screen sends to the login, every route answers 401 or 403', async ( { browser } ) => {
 		const context = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		const page = await context.newPage();
 		await page.goto( SCREEN );
@@ -50,7 +50,6 @@ test.describe( 'Who may use the screen and the routes', () => {
 			expect( [ 401, 403 ], `${ method } ${ route }` ).toContain( await status( context.request, method, route ) );
 		}
 		await context.close();
-		expect( baseURL ).toBeTruthy();
 	} );
 
 	test( 'a subscriber: no screen, every route answers 401 or 403', async ( { browser } ) => {

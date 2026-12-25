@@ -3,6 +3,7 @@
  * The 500-test fixture (SPEC §10): seeds the tests table directly, for the screen's query and time budgets.
  *
  * Run: bin/dev wp eval-file tests/fixtures/tests/seed.php   (add the word clear after the path to empty the table instead; WP-CLI refuses a --clear flag).
+ * Every run first truncates the tests table, so any existing test rows are removed before seeding (with clear, the table is only emptied).
  * No hooks, no requests, no post meta: rows go in through $wpdb->insert() only. tests/ never ships.
  *
  * @package Performant\SeoTitleTesting
