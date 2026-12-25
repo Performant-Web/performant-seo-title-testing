@@ -260,6 +260,7 @@ final class Lifecycle {
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
 			as_unschedule_all_actions( '', array(), 'perftitle' );
 		}
+		Jobs::forget_group();
 		if ( ! $keep ) {
 			$quiet = $wpdb->suppress_errors( true );
 			$wpdb->query( 'DROP TABLE IF EXISTS `' . esc_sql( self::table() ) . '`' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name.
