@@ -201,29 +201,47 @@ class PanelTest extends WP_UnitTestCase {
 	}
 
 	public function test_one_panel_within_query_budget() {
-		global $wpdb;
-		$row = $this->row(
+		// A prior test makes the panel read our table (the restore button's title, Panel::title_after_restore).
+		$prior = $this->row( array() );
+		$row   = $this->row(
 			array(
-				'state'      => 'finished',
-				'test_start' => '2026-03-06',
-				'test_end'   => '2026-03-19',
+				'state'         => 'finished',
+				'test_start'    => '2026-03-06',
+				'test_end'      => '2026-03-19',
+				'applied'       => 1,
+				'prior_test_id' => (int) $prior['id'],
 			) + self::NUMBERS + Verdict::compute( self::NUMBERS )
 		);
-		if ( ! defined( 'SAVEQUERIES' ) ) {
-			define( 'SAVEQUERIES', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
-		}
-		$wpdb->queries = array();
-		$wpdb->flush();
+		// Counted through the query filter: it needs no global query log, so nothing is left on for later tests.
+		$log   = array();
+		$count = function ( $sql ) use ( &$log ) {
+			$log[] = $sql;
+			return $sql;
+		};
+		add_filter( 'query', $count );
 		$this->render( $row );
+		remove_filter( 'query', $count );
 
-		$ours = 0;
-		foreach ( (array) $wpdb->queries as $query ) {
-			if ( false !== strpos( (string) $query[0], Lifecycle::table() ) || false !== strpos( (string) $query[0], 'perftitle_' ) ) {
-				++$ours;
-			}
-		}
+		$ours = array_values(
+			array_filter(
+				$log,
+				static function ( $sql ) {
+					return false !== strpos( (string) $sql, Lifecycle::table() ) || false !== strpos( (string) $sql, 'perftitle_' );
+				}
+			)
+		);
+		$sqls = implode(
+			' | ',
+			array_map(
+				static function ( $sql ) {
+					return substr( (string) $sql, 0, 160 );
+				},
+				$ours
+			)
+		);
 		// SPEC §10 ceiling of 8 queries of ours, applied to one panel (the 500-test screen is ScreenBudgetTest).
-		$this->assertLessThanOrEqual( 8, $ours );
+		$this->assertLessThanOrEqual( 8, count( $ours ), 'Queries of ours in one panel: ' . $sqls );
+		$this->assertGreaterThan( 0, count( $ours ), 'No statement matched our table; the count would pass for the wrong reason. Statements: ' . implode( ' | ', $log ) );
 	}
 
 	public function test_result_in_order_with_limits() {
