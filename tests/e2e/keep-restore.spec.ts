@@ -39,8 +39,8 @@ test.describe( 'Keep and restore', () => {
 		page.once( 'dialog', ( dialog ) => dialog.accept() );
 		await page.getByRole( 'button', { name: 'Keep the test title' } ).click();
 		await expect.poll( () => testRow( id ).decision ).toBe( 'kept' );
-		await page.waitForLoadState( 'load' );
-		await page.waitForTimeout( 1000 ); // the screen reloads itself after an action
+		// The screen reloads itself without ?test= after an action; wait for that navigation to land.
+		await page.waitForURL( ( url ) => ! url.searchParams.has( 'test' ) );
 		await page.goto( `${ SCREEN }&test=${ id }` );
 		await expect( page.getByText( 'This title is shown while the plugin is active.' ) ).toBeVisible();
 		expect( await shown( page.request ) ).toBe( 'Title A' );

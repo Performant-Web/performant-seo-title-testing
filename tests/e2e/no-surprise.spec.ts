@@ -64,10 +64,12 @@ test.describe( 'The title changes only when the owner asks', () => {
 		expect( [ row.state, row.stop_reason ] ).toEqual( [ 'stopped', 'disconnected' ] );
 		// The page still shows its test title, as before, until the owner chooses (SPEC F1).
 		expect( appliedTitle( pageId ) ).toBe( TITLE + ' two' );
+		// Disconnect logs exactly the stopped line; the check that follows writes none (SPEC F4).
+		expect( logCount() ).toBe( before + 1 );
 
 		checkNow();
 		expect( appliedTitle( pageId ) ).toBe( TITLE + ' two' );
-		expect( logCount() ).toBeGreaterThanOrEqual( before );
+		expect( logCount() ).toBe( before + 1 );
 		await page.goto( '/wp-admin/' );
 	} );
 } );
