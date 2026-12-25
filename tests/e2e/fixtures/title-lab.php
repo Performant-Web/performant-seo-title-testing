@@ -16,6 +16,8 @@
  * - option `token` (`issued`, `refused` or `timeout`): what oauth2.googleapis.com/token answers (no request leaves the site);
  * - option `sites` (`domain`, `prefix`, `two-prefixes`, `none`, `disabled`, `timeout`): what www.googleapis.com/webmasters/v3/sites answers for the dev site's home;
  * - option `analytics` (`clicks`, `impressions`): the one day, yesterday, that the Search Analytics query for a page answers with (no option: no rows);
+ * - option `pages` (SPEC §8 F10): the rows a Search Analytics query with `dimensions: ["page"]` answers with, served as given
+ *   (`keys`, `clicks`, `impressions`); or the name of one error case; no option: no rows;
  * - option `now`: a UTC timestamp, given to Periods::freeze() so Pacific dates are fixed.
  *
  * @package Performant\SeoTitleTesting
@@ -201,6 +203,20 @@ add_filter(
 	3
 );
 
+/**
+ * Top pages (SPEC §8 F10): the rows the test set under `pages`, or one of the shared error cases.
+ *
+ * @param mixed $pages The option's `pages`: rows, or an error case's name.
+ * @return array<string, mixed>|WP_Error
+ */
+function perftitle_lab_pages( $pages ) {
+	$error = is_string( $pages ) ? perftitle_lab_error( $pages ) : null;
+	if ( null !== $error ) {
+		return $error;
+	}
+	return perftitle_lab_answer( 200, array( 'rows' => array_values( (array) $pages ) ) );
+}
+
 add_filter(
 	'pre_http_request',
 	static function ( $pre, $args, $url ) {
@@ -210,6 +226,10 @@ add_filter(
 		$lab = (array) get_option( 'perftitle_lab', array() );
 		if ( isset( $lab['query'] ) ) {
 			return perftitle_lab_query( (string) $lab['query'], (array) json_decode( (string) ( $args['body'] ?? '' ), true ), $lab );
+		}
+		$sent = (array) json_decode( (string) ( $args['body'] ?? '' ), true );
+		if ( array( 'page' ) === ( $sent['dimensions'] ?? null ) ) {
+			return perftitle_lab_pages( $lab['pages'] ?? array() );
 		}
 		$rows = array();
 		if ( isset( $lab['analytics'] ) ) {

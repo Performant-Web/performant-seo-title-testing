@@ -270,6 +270,45 @@ final class Client {
 	}
 
 	/**
+	 * SPEC §8 F10: the pages of the property with the most clicks in the 28 days ending yesterday.
+	 *
+	 * Nothing is stored; the rows are in Google's order and their addresses are as Google gives them.
+	 *
+	 * @param string $site_url The property.
+	 * @return array<int, array{url: string, clicks: int, impressions: int}>|WP_Error
+	 */
+	public function top_pages( string $site_url ) {
+		list( $from, $to ) = Periods::baseline( Periods::today(), 28 );
+		$rows              = $this->query(
+			$site_url,
+			array(
+				'startDate'  => $from,
+				'endDate'    => $to,
+				'dimensions' => array( 'page' ),
+				'rowLimit'   => 50,
+			)
+		);
+		if ( is_wp_error( $rows ) ) {
+			if ( '403' === ( $rows->get_error_data()['error'] ?? '' ) ) {
+				Lifecycle::set_state( self::STATE_403, gmdate( 'Y-m-d H:i:s' ) );
+			}
+			return $rows;
+		}
+		$pages = array();
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row['keys'] ?? null ) || ! is_string( $row['keys'][0] ?? null ) ) {
+				continue;
+			}
+			$pages[] = array(
+				'url'         => $row['keys'][0],
+				'clicks'      => (int) round( (float) ( $row['clicks'] ?? 0 ) ),
+				'impressions' => (int) round( (float) ( $row['impressions'] ?? 0 ) ),
+			);
+		}
+		return $pages;
+	}
+
+	/**
 	 * The reason the numbers are missing, for the form.
 	 *
 	 * @param WP_Error $error An error of `page_numbers()`.
