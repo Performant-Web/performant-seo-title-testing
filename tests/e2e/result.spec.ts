@@ -47,5 +47,11 @@ test.describe( 'Check now shows the result', () => {
 		await expect( page.locator( '.perftitle-result' ) ).toBeVisible( { timeout: 60000 } );
 		await expect( page.locator( '.perftitle-result table' ) ).toBeVisible();
 		await expect( page.locator( '.perftitle-limits' ) ).toContainText( 'This compares two stretches of time' );
+
+		// Release read (#105): on a 390 px phone the eight-column numbers table scrolls inside its box; the page keeps its width.
+		await page.setViewportSize( { width: 390, height: 844 } );
+		await page.reload();
+		await expect( page.locator( '.perftitle-result table' ) ).toBeVisible();
+		expect( await page.evaluate( () => document.documentElement.scrollWidth ) ).toBeLessThanOrEqual( 390 );
 	} );
 } );
