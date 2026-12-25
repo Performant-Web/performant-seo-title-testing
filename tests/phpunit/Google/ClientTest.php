@@ -366,6 +366,45 @@ class ClientTest extends WP_UnitTestCase {
 		$this->assertSame( array( Client::INSPECT ), $this->urls );
 	}
 
+	public function test_daily_posts_the_date_grouped_query_and_maps_the_rows() {
+		$this->answers = array( array( 200, '{"rows":[{"keys":["2026-02-16"],"clicks":2.4,"impressions":30.6}]}' ) );
+		$days          = ( new Client() )->daily( 's', 'https://a.test/p/', '2026-02-16', '2026-03-18', false );
+		$expected      = array(
+			'2026-02-16' => array(
+				'clicks'      => 2,
+				'impressions' => 31,
+			),
+		);
+		$this->assertSame( $expected, $days );
+		$this->assertSame( 'web', $this->sent['type'] );
+		$this->assertSame( '2026-02-16', $this->sent['startDate'] );
+		$this->assertSame( '2026-03-18', $this->sent['endDate'] );
+		$this->assertSame( array( 'date' ), $this->sent['dimensions'] );
+		$this->assertSame( 1000, $this->sent['rowLimit'] );
+		$this->assertArrayNotHasKey( 'dataState', $this->sent );
+		$filter = $this->sent['dimensionFilterGroups'][0]['filters'][0];
+		$this->assertSame( 'equals', $filter['operator'] );
+		$this->assertSame( 'https://a.test/p/', $filter['expression'] );
+	}
+
+	public function test_daily_for_the_rest_uses_not_equals_and_no_rows_is_empty() {
+		$this->answers = array( array( 200, '{}' ) );
+		$this->assertSame( array(), ( new Client() )->daily( 's', 'u', '2026-02-16', '2026-03-18', true ) );
+		$this->assertSame( 'notEquals', $this->sent['dimensionFilterGroups'][0]['filters'][0]['operator'] );
+	}
+
+	public function test_daily_403_sets_the_state_and_a_401_renews_once() {
+		$this->answers = array( array( 403, '{}' ) );
+		$this->assertWPError( ( new Client() )->daily( 's', 'u', '2026-02-16', '2026-03-18', false ) );
+		$this->assertStringContainsString( 'google_403', (string) get_option( Lifecycle::STATE_OPTION ) );
+
+		$this->urls    = array();
+		$this->answers = array( array( 401, '{}' ), array( 200, '{}' ) );
+		$this->assertSame( array(), ( new Client() )->daily( 's', 'u', '2026-02-16', '2026-03-18', false ) );
+		$this->assertSame( 1, count( array_keys( $this->urls, Token::URL, true ) ) );
+		$this->assertCount( 3, $this->urls );
+	}
+
 	public function test_the_token_is_in_no_error_or_event() {
 		$this->answers = array( array( 500, 'tok' ) );
 		$result        = ( new Client() )->inspect( 's', 'u' );

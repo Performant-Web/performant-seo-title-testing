@@ -18,6 +18,7 @@
  * - option `analytics` (`clicks`, `impressions`): the one day, yesterday, that the Search Analytics query for a page answers with (no option: no rows);
  * - option `pages` (SPEC §8 F10): the rows a Search Analytics query with `dimensions: ["page"]` answers with, served as given
  *   (`keys`, `clicks`, `impressions`); or the name of one error case; no option: no rows;
+ * - option `daily` (`page` and `rest`: lists of rows, or a case string such as `403`): what a date-grouped query with a page filter answers, chosen by the filter's operator (no option: the `analytics` day, or no rows);
  * - option `now`: a UTC timestamp, given to Periods::freeze() so Pacific dates are fixed.
  *
  * @package Performant\SeoTitleTesting
@@ -230,6 +231,12 @@ add_filter(
 		$sent = (array) json_decode( (string) ( $args['body'] ?? '' ), true );
 		if ( array( 'page' ) === ( $sent['dimensions'] ?? null ) ) {
 			return perftitle_lab_pages( $lab['pages'] ?? array() );
+		}
+		if ( isset( $lab['daily'] ) && array( 'date' ) === ( $sent['dimensions'] ?? null ) && isset( $sent['dimensionFilterGroups'][0]['filters'][0] ) ) {
+			$side  = 'notEquals' === $sent['dimensionFilterGroups'][0]['filters'][0]['operator'] ? 'rest' : 'page';
+			$daily = is_array( $lab['daily'] ) ? ( $lab['daily'][ $side ] ?? array() ) : (string) $lab['daily'];
+			$error = is_string( $daily ) ? perftitle_lab_error( $daily ) : null;
+			return $error ?? perftitle_lab_answer( 200, array( 'rows' => is_array( $daily ) ? array_values( $daily ) : array() ) );
 		}
 		$rows = array();
 		if ( isset( $lab['analytics'] ) ) {

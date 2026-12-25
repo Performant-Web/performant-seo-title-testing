@@ -181,6 +181,57 @@ final class Client {
 	}
 
 	/**
+	 * F11: the clicks and impressions of one page, or of the rest of the site, for each day of a range.
+	 *
+	 * @param string $site_url The property.
+	 * @param string $url      The page's URL, exactly as `numbers()` sends it.
+	 * @param string $start    First day, `Y-m-d`.
+	 * @param string $end      Last day, `Y-m-d`.
+	 * @param bool   $rest     True for every page except `$url`.
+	 * @return array<string, array{clicks: int, impressions: int}>|WP_Error Days with rows, by date.
+	 */
+	public function daily( string $site_url, string $url, string $start, string $end, bool $rest ) {
+		$rows = $this->query(
+			$site_url,
+			array(
+				'startDate'             => $start,
+				'endDate'               => $end,
+				'dimensions'            => array( 'date' ),
+				'dimensionFilterGroups' => array(
+					array(
+						'filters' => array(
+							array(
+								'dimension'  => 'page',
+								'operator'   => $rest ? 'notEquals' : 'equals',
+								'expression' => $url,
+							),
+						),
+					),
+				),
+				// A test spans two periods of at most 28 days plus the wait for a crawl.
+				'rowLimit'              => 1000,
+			)
+		);
+		if ( is_wp_error( $rows ) ) {
+			if ( '403' === ( $rows->get_error_data()['error'] ?? '' ) ) {
+				Lifecycle::set_state( self::STATE_403, gmdate( 'Y-m-d H:i:s' ) );
+			}
+			return $rows;
+		}
+		$days = array();
+		foreach ( $rows as $row ) {
+			$day = $row['keys'][0] ?? null;
+			if ( is_string( $day ) ) {
+				$days[ $day ] = array(
+					'clicks'      => (int) round( (float) ( $row['clicks'] ?? 0 ) ),
+					'impressions' => (int) round( (float) ( $row['impressions'] ?? 0 ) ),
+				);
+			}
+		}
+		return $days;
+	}
+
+	/**
 	 * F4's answer table: the error of a call as the daily check reports it.
 	 *
 	 * @param WP_Error $error     An error of `get()` or `query()`.
