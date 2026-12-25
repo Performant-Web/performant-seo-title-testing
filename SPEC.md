@@ -72,6 +72,8 @@ Closed on wordpress.org: [SEO A/B Split Testing](https://wordpress.org/plugins/a
 | *Search Console:* a chart and tables of the site's Search Console data; a box on each post | not doing: the plugin shows numbers only for a test | — |
 | *Search Console:* inserts the Search Console verification tag | not doing: the property must already exist | — |
 | *Nelio A/B Testing:* headline tests measured by visitors on the site | not doing: that measures a different audience, with a script on the page | — |
+| *Trimtab SEO:* findings (low click-through pages and others) | v0.2, in part: a list of the site's pages with the most clicks, numbers only, with no finding, advice or proposed title | F10 |
+| *Search Console:* a chart of the site's Search Console data | v0.2: a daily chart for a finished test's page and for the rest of the site, drawn when the owner asks | F11 |
 
 ## 5. Search keywords
 
@@ -123,6 +125,18 @@ The plugin does the whole job for one site: one honest title test after another.
 - **Finding which pages to test, charts, email when a test finishes:** later.
 - **Sign in with Google (one-click connect):** v0.1 connects with the owner's own key, so no service of ours sits in between.
 - **Other search engines:** later; each needs its own account and API.
+
+### In v0.2
+
+v0.2 is built from the **later** items above that fit §6 Must never and need no new outside host, no new Composer or npm dependency and no new personal data. v0.1 text above is unchanged; where a v0.2 feature changes what a v0.1 line says, the feature says so. Issues for v0.2 do not wait for the v0.1 release (Mike, 2026-12-25).
+
+| Capability | In v0.2 | Where |
+| --- | --- | --- |
+| **v0.2** Test the page set as the posts page | yes, the one post meta and the one filter of v0.1; page 1 of it only | F9 |
+| **v0.2** Find which pages to test | a list of the site's pages with the most clicks in the last 28 days, one Google call when the owner presses the button, nothing stored | F10 |
+| **v0.2** Charts | a daily chart of a finished test's page and of the rest of the site, one pair of Google calls when the owner opens it, nothing stored | F11 |
+
+**Not in v0.2, and not written in this SPEC.** Each is a decision for the owner of the product, recorded in the pull request that added v0.2 ("Decisions for Mike"): several tests at once; ending a test and restoring the title on a date; email when a test finishes; other search engines; term archives; date and author archives; meta description tests. None is dropped: each stays **later** until it is decided. Open questions 7 and 8 (§15) belong to v0.2.
 
 ## 8. User flows and acceptance criteria
 
@@ -372,6 +386,51 @@ WP-CLI (a person at the shell counts as the owner for Must never 3 and 7):
 - [ ] Given `wp performant-title list --state=finished --format=csv`, then the output is valid CSV with the nine columns and exactly the finished tests.
 - [ ] Given a running check, when Cancel is pressed, then it stops before its next step, the test keeps the state it had reached, `fail_count` and `last_error` are unchanged, and `last_checked` is set.
 
+### v0.2 flows
+
+Build order for v0.2 is in ROADMAP.md. Every v0.2 feature uses the words, the states, the capability and the REST conventions above, and leaves the v0.1 flows as they are except where it says so.
+
+**F9 Test the posts page (v0.2).** Code: `Tests\Starter`, `Title\Override`, `Title\Reader` (unchanged), `Admin\Labels`. In v0.1 the page set as the posts page is refused at F2 step 1.1. In v0.2 that one refusal is dropped: the posts page is a published page like any other, with its own post ID, so the test row, the post meta `_perftitle_title`, `Title\Store`, the daily check, the result, Keep and Restore are exactly those of F2 to F7, and nothing in the table or the options changes. What differs:
+1. *Step 1.1.* The posts page is accepted when it is published, public and without a password. Everything else in step 1.1 stands, including the refusal of the WooCommerce shop page.
+2. *F3.* The callback also applies the applied title when `is_home()` is true, `is_paged()` is false and the queried post's ID is the option `page_for_posts` (the option is autoloaded, so this costs no query). Page 2 and later of the posts page are other addresses in Search Console, and show the title WordPress or the SEO plugin gives them. Archives, feeds and every other page are unchanged, as in F3. The post's meta may not be loaded yet on this page (§15.7); if it is not, the callback reads it with `get_post_meta()`, which costs one query on the posts page only, and only while a title is applied there.
+3. *The page's own text.* The posts page is shown as a list of posts, so its `<title>` is read by `Title\Reader` as for any page; F2's noindex and canonical refusals apply. A canonical that names another address is refused as in F2.
+4. *Labels.* `Admin\Labels` shows the headline of the posts page with "(posts page)" after it, in the Tests tab and the panel.
+
+Empty, error and permission states: those of F2 and F8; there is no new one. A site with no posts page set has nothing new: the address resolves to nothing and F2's refusal "This address is not a published post or page of this site" applies.
+- [ ] Given a site whose posts page is "Blog" and a 14-day test with "New Blog Title", when the test is started, then a row exists for the post, state `waiting`, the page's `<title>` is "New Blog Title", and `/blog/page/2/` has the title it had before.
+- [ ] Given the posts page has an applied title, then the front page, a post, a category archive and the feed have the titles they had before, and a logged-out request, an administrator's and one with the user agent `Googlebot` get the same `<title>`.
+- [ ] Given the posts page is a draft, or has a password, then step 1 answers 400 `perftitle_bad_page`; given the WooCommerce shop page, the same.
+- [ ] Given `perftitle_applied` is 0, then a request for the posts page adds no filter of ours and no query of ours.
+- [ ] Given the posts page's test is restored, then the next request shows the title the SEO plugin or WordPress gives it.
+
+**F10 Find pages to test (v0.2).** Code: `Pages\Finder` (new, §9), `Google\Client` (one new call), the Tests tab of `Admin\Screen`, `Rest`. Under the New test form, when the state is *connected*, a button "Find pages". It answers the question "which of my pages have clicks to test?" with numbers and nothing else: it gives no finding, advice, ranking beyond Search Console's own order, or title (Must never 4).
+
+*What happens* (`POST /pages/find`, no body). One Search Analytics call to the property: `type: web`, `dimensions: ["page"]`, the 28 days ending yesterday, `rowLimit` 50, final data only (`dataState` left out), no filter. Rows come back in Google's order, most clicks first. For each row, in that order and stopping when 20 are shown: the address is resolved as F2 step 1.1 does, without any request to the site and without Check page's reads. A row is left out when it fails any refusal of step 1.1, or when a test is open for its post. The answer holds, per page shown: the permalink, the post's headline, clicks and impressions for the 28 days. Nothing is stored: not the list, not the call's answer. A token older than 55 minutes is renewed first, and a 401 gets the one retry of F4; a run is at most 1 token request and 2 Google calls.
+
+*The screen* shows the list as a table (page, clicks, impressions, a button "Use this page") under the sentence "The pages of this site with the most clicks in the last 28 days, as Search Console reports them. This is not a list of pages to change." The button fills the form's address; nothing else happens until the owner presses Check page. 
+
+*States.* Not *connected*: the button is absent, and the form says "Connect Search Console first" as F2 does. No rows: "Search Console has no page numbers for the last 28 days." No row survived: "None of the <n> pages Search Console listed is a published post or page this plugin can test." A failure: "Search Console numbers unavailable: <reason>", with the same table of answers as the preview in F4 (a 403 sets the red header, any other failure changes no test, count or header). While the call runs the button shows "Looking…" and is disabled. Permission: `manage_options`; a subscriber or logged-out request gets 403 or 401. Out of scope: any score, filter, search box, per-query numbers, and a list of pages Search Console does not report.
+- [ ] Given the lab answers 50 rows, of which one is a draft's address, one the address of another host and one the page of an open test, when Find pages is pressed, then the list has the other rows in Google's order, at most 20, and exactly one request went to Google (plus a token request when the token was older than 55 minutes) and none to the site.
+- [ ] Given the list is shown, when "Use this page" is pressed, then the form's address holds that permalink and no test, option or post meta has changed.
+- [ ] Given an answer with no rows, then the text "Search Console has no page numbers for the last 28 days." is shown; given 50 rows none of which can be tested, the "None of the 50 pages" text.
+- [ ] Given the lab's 403, then the header is red and the failure text is shown; given 500, the text is shown and the header is unchanged.
+- [ ] Given a subscriber, then `POST /pages/find` answers 403 and no request goes out; given the state is not *connected*, 409 `perftitle_not_connected`.
+- [ ] Given the list was shown, then the options and the table hold nothing from it, and no scheduled job of ours exists.
+
+**F11 Daily chart of a finished test (v0.2).** Code: `Admin\Chart` (new, §9), `Google\Client` (one new call), `Admin\Panel`, `Rest`. The result panel of a `finished` test (F5) has a button "Show daily numbers". It draws what Search Console reported for each day of the test, so the owner can see the two periods and the days between them. It shows no direction and no verdict of its own: the verdict stays the one F5 stored.
+
+*What happens* (`POST /tests/<id>/chart`). Two Search Analytics calls with `type: web`, `dimensions: ["date"]`, `startDate` `baseline_start`, `endDate` `test_end`, final data only: one with the filter `page` `equals` the test's `url`, one with `notEquals`. Days missing from an answer count as 0 clicks and 0 impressions. The answer holds, for each day from `baseline_start` to `test_end`, the page's and the rest of the site's clicks and impressions. Nothing is stored. Token renewal and the one 401 retry are as in F10.
+
+*The screen* draws two small charts in inline SVG by the plugin's own script, no library: the page's daily click-through rate and the rest of the site's, one chart each, each with its own scale from 0, the two periods in one colour and the days between them (start day to crawl day) in grey with the label "not counted". Under each chart a `<details>` holds the same numbers as a table (day, clicks, impressions), which is also what a screen reader gets; the SVG has a title and a description. A day with 0 impressions has no bar. The caption: "Daily numbers as Search Console reports them. The days between the two periods are not counted. Google chooses the title it shows in results and may have shown another." A chart is never offered for a test in another state: `POST /tests/<id>/chart` answers 409 `perftitle_not_finished` for a running or stopped test.
+
+*States.* While *not connected* (Disconnected after the result): "Connect Search Console to see the daily numbers. The stored result is unchanged." A failure: "Search Console numbers unavailable: <reason>" and the table of answers of F10 applies. Unknown id: 404. Permission: `manage_options`. Out of scope: charts on any other screen, per-query, device or country charts, exporting an image, and any chart for a page that is not in a test.
+- [ ] Given a finished test with `baseline_start` 2026-02-16 and `test_end` 2026-03-18, when "Show daily numbers" is pressed, then two Google calls went out with those dates, the two filters and `dimensions` `["date"]`, the chart has one bar for every day with impressions, and the days from the start day to the crawl day are grey and labelled "not counted".
+- [ ] Given the lab's answer misses 2026-03-03, then that day reads 0 clicks and 0 impressions in the table and has no bar.
+- [ ] Given a `measuring` or `stopped` test, then the route answers 409 `perftitle_not_finished` and no request goes to Google; given an unknown id, 404; given a subscriber, 403.
+- [ ] Given Google is disconnected after the result, then the text "Connect Search Console to see the daily numbers. The stored result is unchanged." is shown and no request goes out.
+- [ ] Given the chart is open, then the options, the table and the test's row are exactly as before, and no string of the chart or its caption contains a word from Must never 1.
+- [ ] Given the lab's 403 or 500, then the failure text is shown and the stored result is unchanged.
+
 ## 9. Design
 
 - **Components** (22, one job each; CORE excluded): `Tests` (the rows: create, change state, the one-open rule, the cap, the `deleted_post` hook), `Tests\Starter` (the checks and the order of F2's two steps), `Title\Store` (write and remove the applied title, recount, clear the post's cache, log), `Title\Override` (the three front-end filters), `Title\Reader` (the site's request to its own page; title, robots and canonical out of the HTML), `Google\Credentials` (validate, store, mask), `Google\Token` (sign, cache), `Google\Client` (the three API calls), `Google\Property` (match the site), `Periods` (Pacific days; baseline and test period dates; the "too recently" rule), `Verdict` (numbers in; difference, range and verdict out; no I/O), `Jobs\DailyJob` (steps 1 and 2 of F4 on CORE C5), `Jobs\Measure` (steps 3 to 6: crawl, ready, numbers, result), `ChangeLog` (the Log tab's view of C6), `Admin\Screen` (the menu entry, the assets, the New test form and the three tabs), `Admin\TestsTable` (the list of tests: a `WP_List_Table`, CORE C3), `Admin\Panel` (one test's panel and its buttons), `Admin\Labels` (the words for a state, stop reason and headline), `Rest` (the routes), `Status` (the status header, Site Health info, the diagnostics block's content), `Cli`, `Lifecycle` (activation, migrations, per-site tables, uninstall, the privacy-policy text).
@@ -465,6 +524,18 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 | `src/Cli.php` | F8 | shell user |
 | `src/Lifecycle.php` | §14 | administrator, network administrator |
 
+**v0.2 additions to the design.** Two components are added (the list above is v0.1's 22; v0.2 makes 24): `Pages\Finder` (F10: the page-dimension call's rows turned into the list: resolve, leave out, cap at 20; no I/O of its own beyond the call it is handed) and `Admin\Chart` (F11: the numbers of the two date-grouped calls turned into the day-by-day series, and the script that draws it). Changed, without a new component: `Tests\Starter` (F9 drops the posts-page refusal), `Title\Override` (F9 adds one condition), `Google\Client` (two new calls: the list of pages by page, and the daily numbers by date, both read-only on the property), `Admin\Panel` and `Admin\Screen` (the buttons), `Admin\Labels` (F9's label), `Rest`. No new CORE component, option, post meta, table column, transient, scheduled job or hook; the upgrade has no migration; uninstall is unchanged.
+
+| Method and path (v0.2) | Does | Refuses with |
+| --- | --- | --- |
+| `POST /pages/find` | F10; answers 200 with the list | 409 `perftitle_not_connected`; 502 with the F10 text when Google fails |
+| `POST /tests/<id>/chart` | F11; answers 200 with the series | 404; 409 `perftitle_not_connected`, `perftitle_not_finished`; 502 with the F10 text when Google fails |
+
+| Component (path), v0.2 | Flows (§8) | Roles |
+| --- | --- | --- |
+| `src/Pages/Finder.php` | F10 | administrator |
+| `src/Admin/Chart.php` | F11 | administrator |
+
 ## 10. Performance budget
 
 | Context | Budget | How measured |
@@ -478,6 +549,9 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 | No running test | no scheduled job of ours | job runner test |
 | Our screen, 500 tests (the cap) | 8 queries of ours or fewer; under 300 ms server time (nightly) | product fixture `tests/fixtures/tests`, which seeds table rows directly |
 | Autoloaded options | the two autoloaded values together under 50 bytes, counted as value lengths | autoload test (STANDARDS §4.3) |
+| **v0.2** Front-end page while the posts page has an applied title | the posts page: at most +1 query (reading its post meta, §15.7), only while a title is applied there; every other page +0; no script, style or element of ours | the same harness, with the posts page |
+| **v0.2** Find pages | at most 1 token request and 1 call to Google, no request to the site; at most 120 queries of ours (50 addresses resolved) | a test on that request |
+| **v0.2** Daily chart | at most 1 token request and 2 calls to Google, no request to the site; at most 6 queries of ours; nothing stored | a test on that request |
 
 ## 11. Compatibility
 
@@ -486,6 +560,8 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 - Multisite: supported. Each site has its own table, tests and Google connection. The table for a new site is created on `wp_initialize_site` and removed on `wp_uninitialize_site`; for a site that existed before network activation, `Lifecycle` creates it the first time our screen is opened or one of our WP-CLI commands runs on that site (never on a front-end page load; activation itself loops over nothing). No network screen in v0.1.
 - Editors: block and classic; nothing is added to either.
 - WooCommerce: a product is a public post type and can be tested like a post. The shop page is shown as an archive, not as a single post, so it is refused in v0.1 (F2 step 1.1).
+
+- **v0.2:** the posts page can be tested (F9). The WooCommerce shop page stays refused. A theme that prints its own `<title>` on the posts page behaves as F3 says: the test stays `unconfirmed`.
 
 ## 12. Tests that prove it
 
@@ -511,8 +587,14 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 | F7 | PHPUnit `ChangeLogTest` | one entry per change with both titles; the cap |
 | F8 | Playwright `screen.spec`, `permissions.spec`; PHPUnit `StatusTest`, `RestTest`, `CliTest` | the status-header table; 401, 403, 404 and 409 answers; exit codes |
 | §14 | upgrade and uninstall suites (CORE C12, C14) | the leftover scan is empty after uninstall; the Google key is gone even with "Keep data"; after deactivation the page shows its own title |
+| **v0.2** F9 | PHPUnit `Title/OverrideTest`, `Tests/StarterTest`; Playwright `posts-page.spec` | the posts page shows the applied title on page 1 only and with Yoast SEO, Rank Math and neither; the same `<title>` for all three kinds of request; the other pages unchanged; the refusals that remain |
+| **v0.2** F10 | PHPUnit `Pages/FinderTest`, `RestTest`; Playwright `find-pages.spec` | the list follows Google's order, drops what F2 step 1.1 refuses and the open test's page, caps at 20, stores nothing, and makes one Google call |
+| **v0.2** F11 | PHPUnit `Admin/ChartTest`, `RestTest`; Playwright `chart.spec` | the series has one entry per day with missing days at 0; the grey days are the days between the periods; refused unless `finished`; nothing stored; no word from Must never 1 |
+| **v0.2** Must never 7 | outbound-request logger | F10 and F11 contact only the four known hosts, and only after the owner's click |
 
 Edge cases to test, each with its expected result: a range end stored as −0.0004 (shown as `0.0`, no sign); a site in a subdirectory (the permalink is fetched and sent to Google as WordPress returns it); the static front page (testable; its `url` is the home URL with a trailing slash); the page set as the posts page (refused, `perftitle_bad_page`); the WooCommerce shop page, by address or by post ID (refused, `perftitle_bad_page`); a title with non-ASCII characters and an emoji, 255 characters long (stored and shown intact); a title of 255 multibyte characters plus one (refused); a start on the day a daylight-saving change happens in Pacific time (the periods are still whole calendar days); `lastCrawlTime` with nanoseconds (parsed); a crawl at 2026-03-05T06:30:00Z (the crawl day is 2026-03-04 in Pacific time, so `test_start` is 2026-03-05); the rest of the site with 0 impressions (`too-little`); a domain property and a `www` home URL (the page filter uses the permalink exactly); the post edited during the test (nothing changes: the applied title still shows); Yoast SEO deactivated during the test (the applied title still shows through WordPress's filter; the test continues); the job runner on Action Scheduler and on plain WP-Cron (the same results).
+
+**v0.2 edge cases.** A site where the posts page and the front page are set to the same page (WordPress then treats it as the front page, so F3's posts-page condition is false and F2 applies as in v0.1); a posts page with `/page/2/` open (unchanged title); the lab's page-dimension answer containing addresses with a different scheme or host than the site (left out); an address with a query string (resolved as WordPress resolves it, and left out if it resolves to nothing); a chart for a 28-day test whose days between the periods number 0 (no grey band); a chart when `test_end` is the day before today (final data only, so a day not yet final reads 0 and the table says nothing more: the test was `finished` only when its period was final, F4 step 4).
 
 ## 13. Privacy, security and outside connections
 
@@ -522,6 +604,8 @@ Edge cases to test, each with its expected result: a range end stored as −0.00
   - Nothing is ever sent to us. There is no account with us, no card and no email address anywhere in the plugin.
 - **Personal data:** none stored. The rows hold a post's ID, URL and titles and aggregate counts from Search Console; no user is recorded with a test or a log entry; the service account's address identifies a machine account. No exporter or eraser is needed. `Lifecycle` registers privacy-policy text (CORE C13) naming Google Search Console as the one outside service the owner may connect.
 - **Security beyond STANDARDS §3:** the Google key is a secret (§3.6): autoload off, write-only in the UI and REST, masked everywhere, deleted on Disconnect and always on uninstall. The token endpoint and API hosts are constants, so an uploaded file cannot point the plugin at another server. Uploaded JSON is capped at 16 KB and parsed with `json_decode`. `Title\Reader` requests only the permalink of a post of this site. The test title is plain text: stored through `sanitize_text_field`, escaped where it is printed, in the `<title>` and on our screen.
+
+- **v0.2:** *Find pages* and *Show daily numbers* are the owner's clicks. They call `www.googleapis.com` (one page-grouped query; two date-grouped queries) and, when the cached token is older than 55 minutes, `oauth2.googleapis.com`. What is sent: the property's name, the dates and, for the chart, the tested page's URL. What comes back is shown and not stored. No new host, no new personal data: a page address is public site content and the screen shows only counts. The readme's "External services" section gets the two lines when v0.2 ships.
 
 ## 14. Install, upgrade, deactivate, uninstall
 
@@ -542,6 +626,10 @@ Edge cases to test, each with its expected result: a range end stored as −0.00
 4. **That a Search Analytics call filtered by `page` with `notEquals` and no dimensions returns one row summing all other pages,** and how it is aggregated. The reference documents the operator and that filtering by page rules out aggregation by property. *Recorded from a real property before the F5 number calls are built (milestone 3). Until then `Google\Client::numbers()` reads the first row, and no rows count as 0 and 0 with a null position (issue #37).*
 5. **Answered (milestone 1): `get_modifiable_text()`, called on the `TITLE` tag, returns the element's text with entities already decoded** (a test over `&ndash;` and `&amp;amp;` shows it), so `Title\Reader` collapses whitespace and does not decode a second time. `Reader::normalise()` decodes, for text that has not been through the parser. *Was: how `WP_HTML_Tag_Processor` gives the text of a `<title>` element on WordPress 6.8.*
 6. **The least Search Console permission that lets a service account read Search Analytics and inspect a URL.** Google's help page says a restricted user can view Performance data and lists URL inspection as "Fetch only"; it does not speak of the API. *Confirmed against a real property before the F1 instructions are written (milestone 2).* §15.6: Full, provisional (planner, 2026-12-20): step 5 of the Google tab's instructions names Full until a check against a real property shows Restricted is enough.
+
+7. **(v0.2) Whether the posts page's post meta is already loaded when F3's callback runs,** so that testing it costs no query. WordPress's main query primes meta for the posts it lists, which may not include the posts page itself. *Recorded in the title lab before F9 is built; F9 and its §10 line stand as written (at most one query, on that page only) until then.*
+8. **(v0.2) What a Search Analytics call with `dimensions: ["page"]` returns:** the form of the address (does it match the permalink exactly, with or without the trailing slash?) and the order of the rows. The F5 calls use `page` only as a filter, and the finality call uses `date` only. *Recorded from a real property before F10 is built; until then the lab's answers follow the documentation as read, and a row whose address does not resolve is left out.*
+9. **(v0.2) Meta description tests are not written in yet** because §9 names no filter for the description in Yoast SEO or Rank Math, and the facts about those two plugins come only from this SPEC. *Answered from their source, the way open questions 1 and 2 were, before the owner decides (the PR's "Decisions for Mike").*
 
 ## 16. Sources
 

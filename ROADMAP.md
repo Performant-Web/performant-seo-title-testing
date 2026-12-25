@@ -4,4 +4,8 @@
 
 **Build order:** Milestone 1: `Lifecycle`, the table, the title lab (§12), `Title\Store`, `Title\Override`, `Title\Reader`, F3, and F2 and F6 with Google stubbed as connected. Milestone 2: F1 and the Google half of F2 (the preview numbers). Milestone 3: `Periods`, `Verdict`, the daily check, F4 and F5. Milestone 4: F7, the status header, WP-CLI, Copy diagnostics, the multisite suite. Open questions 1, 2 and 5 touch milestone 1; 6 touches milestone 2; 3 and 4 touch milestone 3.
 
-**Next:** feedback from the first users, then the **later** rows of the parity table, then the Pro candidates in SPEC §7 (in the Pro repo, once v0.1 ships).
+**Then: v0.2** (the **v0.2** lines of SPEC §4 and §7, and F9 to F11 in §8). v0.2 issues do not wait for the v0.1 release (Mike, 2026-12-25); they are pickable as soon as the part of v0.1 they build on exists.
+
+**v0.2 build order:** Milestone 5 (needs milestone 1): F9, the posts page in `Tests\Starter` and `Title\Override`, with open question 7 answered first in the title lab. Milestone 6 (needs milestone 2): `Google\Client`'s page-grouped call, `Pages\Finder` and F10, with open question 8 recorded first. Milestone 7 (needs milestone 3): `Google\Client`'s date-grouped call, `Admin\Chart` and F11. The three are independent of each other.
+
+**Later:** feedback from the first users, then what SPEC §7 keeps as **later** (each waits for the owner's decision recorded on the v0.2 pull request), then the Pro candidates in SPEC §7 (in the Pro repo, once v0.1 ships).
