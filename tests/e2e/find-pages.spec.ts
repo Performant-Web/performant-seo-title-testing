@@ -81,15 +81,50 @@ test.describe( 'Find pages', () => {
 		await expect( body.nth( 1 ).locator( 'td' ).first() ).toHaveText( 'Find spec page 1' );
 		await expect( table ).not.toContainText( 'Find spec open page' );
 		await expect( table ).not.toContainText( 'Find spec draft' );
+		// F10 criterion 1: one search call to Google, and no token request (the token is stored in beforeAll).
+		const sent = outboundRequests();
+		expect( sent.map( ( r ) => new URL( r.url ).host ) ).toEqual( [ 'www.googleapis.com' ] );
 
 		await body.nth( 1 ).getByRole( 'button', { name: 'Use this page' } ).click();
 		await expect( page.getByLabel( 'Page address or post ID' ) ).toHaveValue( links[ 1 ] );
 		await expect( page.getByLabel( 'Page address or post ID' ) ).toBeFocused();
 		expect( await page.locator( '#the-list' ).innerHTML() ).toBe( listBefore );
-
-		const hosts = [ ...new Set( outboundRequests().map( ( r ) => new URL( r.url ).host ) ) ];
-		expect( hosts.filter( ( h ) => h !== 'www.googleapis.com' && h !== 'oauth2.googleapis.com' ) ).toEqual( [] );
+		// F10: Use this page sends no request.
+		expect( outboundRequests() ).toEqual( [] );
 		outboundLogger( 'off' );
+	} );
+
+	test( 'the button reads Looking… and is disabled while the call runs', async ( { page } ) => {
+		let release: () => void = () => {};
+		const held = new Promise< void >( ( resolve ) => {
+			release = resolve;
+		} );
+		await page.route( '**/pages/find**', async ( route ) => {
+			await held;
+			await route.continue();
+		} );
+		try {
+			await page.goto( SCREEN );
+			await page.getByRole( 'button', { name: 'Find pages' } ).click();
+			await expect( page.getByRole( 'button', { name: 'Looking…' } ) ).toBeDisabled();
+		} finally {
+			release();
+		}
+		await expect( page.getByRole( 'button', { name: 'Find pages' } ) ).toBeEnabled();
+		await page.unroute( '**/pages/find**' );
+	} );
+
+	test( 'every listed page is outside the site: none of the 50 says so', async ( { page } ) => {
+		const elsewhere = Array.from( { length: 50 }, ( _, i ) => ( {
+			keys: [ `https://elsewhere.example/n${ i }/` ],
+			clicks: 100 - i,
+			impressions: 1000 - i,
+		} ) );
+		setLab( { pages: elsewhere } );
+		await page.goto( SCREEN );
+		await page.getByRole( 'button', { name: 'Find pages' } ).click();
+		await expect( page.getByText( 'None of the 50 pages Search Console listed is a published post or page this plugin can test.' ) ).toBeVisible();
+		await expect( page.locator( '[data-perftitle-find-result] table' ) ).toHaveCount( 0 );
 	} );
 
 	test( 'no rows says so', async ( { page } ) => {
@@ -117,9 +152,12 @@ test.describe( 'Find pages', () => {
 
 	test( 'not connected: no Find pages button', async ( { page } ) => {
 		wpCli( 'option delete perftitle_google_key' );
-		await page.goto( SCREEN );
-		await expect( page.getByRole( 'button', { name: 'Check page' } ) ).toBeVisible();
-		await expect( page.getByRole( 'button', { name: 'Find pages' } ) ).toHaveCount( 0 );
-		wpCli( 'option update perftitle_google_key placeholder' );
+		try {
+			await page.goto( SCREEN );
+			await expect( page.getByRole( 'button', { name: 'Check page' } ) ).toBeVisible();
+			await expect( page.getByRole( 'button', { name: 'Find pages' } ) ).toHaveCount( 0 );
+		} finally {
+			wpCli( 'option update perftitle_google_key placeholder' );
+		}
 	} );
 } );
