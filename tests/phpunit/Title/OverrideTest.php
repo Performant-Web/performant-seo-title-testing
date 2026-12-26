@@ -184,10 +184,60 @@ class OverrideTest extends WP_UnitTestCase {
 		$this->go_to( get_permalink( $post ) );
 		$this->assertSame( 'Original', Override::escaped( 'Original' ) );
 
+		Override::register();
 		$this->go_to( get_feed_link() );
 		$this->assertSame( 'Original', Override::plain( 'Original' ) );
 		$this->assertNotSame( 'Blog Title', Override::plain( 'Original' ) );
+		$this->assertStringNotContainsString( 'Blog Title', get_wp_title_rss() );
 		$this->assertSame( 'Blog Title', Override::applied_title( $blog ) );
+	}
+
+	public function test_the_seo_plugin_filters_show_the_title_on_page_one_only() {
+		update_option( 'perftitle_applied', 1 );
+		self::factory()->post->create_many( 12 );
+		$this->set_permalink_structure( '/%postname%/' );
+		$blog = $this->posts_page_with_title();
+		Override::register();
+
+		// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound, WordPress.NamingConventions.ValidHookName.UseUnderscores -- invokes the SEO plugins' own filters (SPEC §15.2).
+		$this->go_to( get_permalink( $blog ) );
+		$this->assertSame( 'Blog Title', apply_filters( 'wpseo_title', 'Original' ) );
+		$this->assertSame( 'Blog Title', apply_filters( 'rank_math/frontend/title', 'Original' ) );
+
+		$this->go_to( get_permalink( $blog ) . 'page/2/' );
+		$this->assertSame( 'Original', apply_filters( 'wpseo_title', 'Original' ) );
+		$this->assertSame( 'Original', apply_filters( 'rank_math/frontend/title', 'Original' ) );
+		// phpcs:enable
+	}
+
+	public function test_a_post_costs_no_query_of_ours_while_only_the_posts_page_has_a_title() {
+		update_option( 'perftitle_applied', 1 );
+		$this->posts_page_with_title();
+		$post = self::factory()->post->create();
+		Override::register();
+		global $wpdb;
+
+		$this->go_to( get_permalink( $post ) );
+		$before = $wpdb->num_queries;
+		wp_get_document_title();
+		$with_ours = $wpdb->num_queries - $before;
+
+		remove_filter( 'pre_get_document_title', array( Override::class, 'escaped' ), 999 );
+		$this->go_to( get_permalink( $post ) );
+		$before = $wpdb->num_queries;
+		wp_get_document_title();
+		$without_ours = $wpdb->num_queries - $before;
+
+		$this->assertSame( $without_ours, $with_ours );
+	}
+
+	public function test_a_category_archive_keeps_its_title() {
+		update_option( 'perftitle_applied', 1 );
+		$this->posts_page_with_title();
+		Override::register();
+
+		$this->go_to( get_category_link( 1 ) );
+		$this->assertSame( 'Original', Override::escaped( 'Original' ) );
 	}
 
 	public function test_the_posts_page_as_front_page_uses_the_singular_path() {
@@ -219,6 +269,8 @@ class OverrideTest extends WP_UnitTestCase {
 	public function test_the_posts_page_meta_priming_is_measured() {
 		$blog = $this->posts_page_with_title();
 		$this->go_to( get_permalink( $blog ) );
+		// Store::set() evicted the posts page's meta before go_to(), so only the main query could have primed it.
+		$this->assertFalse( wp_cache_get( $blog, 'post_meta' ) );
 		global $wpdb;
 		$before = $wpdb->num_queries;
 		get_post_meta( $blog, Store::META_KEY, true );
