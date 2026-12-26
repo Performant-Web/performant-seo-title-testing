@@ -7,6 +7,8 @@
 
 namespace Performant\SeoTitleTesting;
 
+use Performant\SeoTitleTesting\Admin\Chart;
+use Performant\SeoTitleTesting\Google\Client;
 use Performant\SeoTitleTesting\Google\Credentials;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Google\Token;
@@ -137,6 +139,16 @@ final class Rest {
 		}
 		register_rest_route(
 			self::NAMESPACE,
+			'/tests/(?P<id>\\d+)/chart',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( self::class, 'chart' ),
+				'permission_callback' => array( self::class, 'allowed' ),
+				'args'                => array( 'id' => $id ),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
 			'/tests/(?P<id>\\d+)',
 			array(
 				'methods'             => WP_REST_Server::DELETABLE,
@@ -225,6 +237,43 @@ final class Rest {
 			);
 		}
 		return new WP_REST_Response( $found, 200 );
+	}
+
+	/**
+	 * POST /tests/<id>/chart: F11, the daily numbers of a finished test. Nothing is stored.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function chart( WP_REST_Request $request ) {
+		if ( ! Lifecycle::ensure() ) {
+			return self::no_table();
+		}
+		$test = Tests::get( (int) $request['id'] );
+		if ( ! $test ) {
+			return self::refusal( 'perftitle_not_found', 'There is no such test.', 404 );
+		}
+		if ( Tests::FINISHED !== $test['state'] ) {
+			return self::refusal( 'perftitle_not_finished', __( 'Daily numbers are shown for a finished test only.', 'performant-seo-title-testing' ), 409 );
+		}
+		if ( ! Property::is_connected() ) {
+			return self::refusal( 'perftitle_not_connected', Chart::not_connected_text(), 409 );
+		}
+		$client   = new Client();
+		$property = (string) get_option( Property::PROPERTY_OPTION );
+		$days     = array();
+		foreach ( array( false, true ) as $rest ) {
+			$days[ (int) $rest ] = $client->daily( $property, (string) $test['url'], (string) $test['baseline_start'], (string) $test['test_end'], $rest );
+			if ( is_wp_error( $days[ (int) $rest ] ) ) {
+				return self::refusal(
+					'perftitle_numbers_unavailable',
+					/* translators: %s: the reason. */
+					sprintf( __( 'Search Console numbers unavailable: %s', 'performant-seo-title-testing' ), Client::numbers_reason( $days[ (int) $rest ] ) ),
+					502
+				);
+			}
+		}
+		return new WP_REST_Response( Chart::series( $test, $days[0], $days[1] ), 200 );
 	}
 
 	/**

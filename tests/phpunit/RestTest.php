@@ -26,6 +26,13 @@ class RestTest extends WP_UnitTestCase {
 	 */
 	private $hosts = array();
 
+	/**
+	 * Search Analytics request bodies.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private $bodies = array();
+
 	public function set_up() {
 		parent::set_up();
 		Lifecycle::ensure();
@@ -273,5 +280,141 @@ class RestTest extends WP_UnitTestCase {
 		$this->assertSame( 401, $this->settings( true )->get_status() );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
 		$this->assertSame( 403, $this->settings( true )->get_status() );
+	}
+
+	/**
+	 * A chart request; `$this->hosts` and `$this->bodies` record what went out.
+	 *
+	 * @param array<string, mixed> $fields Test row fields over a finished test's.
+	 * @param int|null             $id     An existing test, or null to create one.
+	 * @param bool                 $login  Whether to log in as a new administrator.
+	 * @return array{0: \WP_REST_Response, 1: int}
+	 */
+	private function chart( array $fields = array(), ?int $id = null, bool $login = true ) {
+		$id = $id ?? Tests::create(
+			$fields + array(
+				'post_id'        => 0,
+				'url'            => 'https://example.org/a/',
+				'original_title' => 'Old',
+				'test_title'     => 'New',
+				'length_days'    => 14,
+				'state'          => 'finished',
+				'started_at'     => '2026-02-10 10:00:00',
+				'baseline_start' => '2026-02-16',
+				'baseline_end'   => '2026-02-22',
+				'test_start'     => '2026-03-02',
+				'test_end'       => '2026-03-18',
+			)
+		);
+		if ( $login ) {
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		}
+		return array( rest_do_request( new WP_REST_Request( 'POST', '/performant-title/v1/tests/' . $id . '/chart' ) ), $id );
+	}
+
+	private function google_daily( int $status = 200 ): void {
+		$this->bodies = array();
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( $status ) {
+				unset( $pre );
+				if ( str_contains( $url, 'searchAnalytics' ) ) {
+					$this->bodies[] = json_decode( (string) $args['body'], true );
+				}
+				return array(
+					'headers'  => array(),
+					'body'     => '{"rows":[{"keys":["2026-02-16"],"clicks":2,"impressions":40}]}',
+					'response' => array(
+						'code'    => $status,
+						'message' => '',
+					),
+					'cookies'  => array(),
+				);
+			},
+			20,
+			3
+		);
+	}
+
+	public function test_chart_makes_two_google_calls_and_changes_nothing() {
+		$this->google_daily();
+		global $wpdb;
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$id = Tests::create(
+			array(
+				'post_id'        => 0,
+				'url'            => 'https://example.org/a/',
+				'original_title' => 'Old',
+				'test_title'     => 'New',
+				'length_days'    => 14,
+				'state'          => 'finished',
+				'started_at'     => '2026-02-10 10:00:00',
+				'baseline_start' => '2026-02-16',
+				'baseline_end'   => '2026-02-22',
+				'test_start'     => '2026-03-02',
+				'test_end'       => '2026-03-18',
+			)
+		);
+
+		$row     = Tests::get( $id );
+		$options = wp_load_alloptions();
+		$before  = $wpdb->num_queries;
+
+		list( $response ) = $this->chart( array(), $id, false );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertLessThanOrEqual( 6, $wpdb->num_queries - $before );
+		$this->assertSame( array( 'www.googleapis.com', 'www.googleapis.com' ), $this->hosts );
+		$this->assertSame( array( 'date' ), $this->bodies[0]['dimensions'] );
+		$this->assertSame( '2026-02-16', $this->bodies[0]['startDate'] );
+		$this->assertSame( '2026-03-18', $this->bodies[1]['endDate'] );
+		$this->assertSame( 'equals', $this->bodies[0]['dimensionFilterGroups'][0]['filters'][0]['operator'] );
+		$this->assertSame( 'notEquals', $this->bodies[1]['dimensionFilterGroups'][0]['filters'][0]['operator'] );
+		$this->assertCount( 31, $response->get_data()['days'] );
+		$this->assertSame( $row, Tests::get( $id ) );
+		$this->assertSame( $options, wp_load_alloptions() );
+	}
+
+	public function test_chart_refusals_send_nothing() {
+		$this->google_daily();
+		foreach ( array( 'measuring', 'stopped' ) as $state ) {
+			list( $response ) = $this->chart( array( 'state' => $state ) );
+			$this->assertSame( 409, $response->get_status() );
+			$this->assertSame( 'perftitle_not_finished', $response->get_data()['code'] );
+		}
+		list( $response ) = $this->chart( array(), 99999 );
+		$this->assertSame( 404, $response->get_status() );
+		delete_option( 'perftitle_google_property' );
+		list( $response ) = $this->chart();
+		$this->assertSame( 'perftitle_not_connected', $response->get_data()['code'] );
+		$this->assertSame( 409, $response->get_status() );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$id = Tests::create(
+			array(
+				'post_id'        => 0,
+				'url'            => 'u',
+				'original_title' => 'a',
+				'test_title'     => 'b',
+				'length_days'    => 14,
+				'state'          => 'finished',
+				'started_at'     => '2026-02-10 10:00:00',
+			)
+		);
+		$this->assertSame( 403, rest_do_request( new WP_REST_Request( 'POST', '/performant-title/v1/tests/' . $id . '/chart' ) )->get_status() );
+		wp_set_current_user( 0 );
+		$this->assertSame( 401, rest_do_request( new WP_REST_Request( 'POST', '/performant-title/v1/tests/' . $id . '/chart' ) )->get_status() );
+		$this->assertSame( array(), $this->hosts );
+		$this->assertSame( array(), $this->bodies );
+	}
+
+	public function test_chart_reports_a_google_failure() {
+		foreach ( array( 403, 500 ) as $code ) {
+			$this->google_daily( $code );
+			list( $response, $id ) = $this->chart();
+			$this->assertSame( 502, $response->get_status(), (string) $code );
+			$this->assertSame( 'perftitle_numbers_unavailable', $response->get_data()['code'] );
+			$this->assertSame( 'finished', Tests::get( $id )['state'] );
+			remove_all_filters( 'pre_http_request', 20 );
+		}
 	}
 }

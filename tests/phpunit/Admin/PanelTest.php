@@ -288,4 +288,24 @@ class PanelTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'points', $html );
 		$this->assertStringNotContainsString( 'range', $html );
 	}
+
+	public function test_daily_numbers_button_is_for_a_finished_test_only() {
+		update_option( 'perftitle_google_key', 'k' );
+		update_option( 'perftitle_google_property', 'p' );
+		$text = 'Connect Search Console to see the daily numbers. The stored result is unchanged.';
+		$html = $this->panel( array( 'state' => 'finished' ) );
+		$this->assertStringContainsString( 'data-perftitle-chart-button', $html );
+		$this->assertStringContainsString( 'Show daily numbers', $html );
+		$this->assertStringNotContainsString( $text, $html );
+		delete_option( 'perftitle_google_property' );
+		$html = $this->panel( array( 'state' => 'finished' ) );
+		$this->assertStringNotContainsString( 'data-perftitle-chart-button', $html );
+		$this->assertStringContainsString( $text, $html );
+		update_option( 'perftitle_google_property', 'p' );
+		foreach ( array( 'measuring', 'unconfirmed', 'stopped' ) as $state ) {
+			$html = $this->panel( array( 'state' => $state ) );
+			$this->assertStringNotContainsString( 'data-perftitle-chart', $html, $state );
+			$this->assertStringNotContainsString( $text, $html, $state );
+		}
+	}
 }
