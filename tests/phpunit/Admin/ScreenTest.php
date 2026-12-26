@@ -175,6 +175,12 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'data-perftitle-start hidden', $html );
 	}
 
+	public function test_find_pages_block_only_when_connected() {
+		$this->assertStringContainsString( 'data-perftitle-find-button', $this->render() );
+		delete_option( 'perftitle_google_key' );
+		$this->assertStringNotContainsString( 'data-perftitle-find', $this->render() );
+	}
+
 	public function test_scripts_only_on_our_screen() {
 		Screen::menu();
 		Screen::enqueue( 'index.php' );
