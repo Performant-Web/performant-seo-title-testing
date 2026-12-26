@@ -95,11 +95,19 @@ final class Labels {
 	}
 
 	/**
-	 * The page's headline: the post's title, or the stored address when the post is gone.
+	 * The page's headline: the post's title (with "(posts page)" for the posts page), or the stored address when the post is gone.
 	 *
 	 * @param array<string, mixed> $row A test row.
 	 */
 	public static function headline( array $row ): string {
-		return get_post( (int) $row['post_id'] ) ? get_the_title( (int) $row['post_id'] ) : (string) $row['url'];
+		$id = (int) $row['post_id'];
+		if ( ! get_post( $id ) ) {
+			return (string) $row['url'];
+		}
+		if ( 'page' === get_option( 'show_on_front' ) && (int) get_option( 'page_for_posts' ) === $id ) {
+			/* translators: %s: page headline. */
+			return sprintf( __( '%s (posts page)', 'performant-seo-title-testing' ), get_the_title( $id ) );
+		}
+		return get_the_title( $id );
 	}
 }
