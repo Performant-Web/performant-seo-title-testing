@@ -72,6 +72,7 @@ final class Screen {
 		}
 		wp_enqueue_style( 'perftitle-screen', plugins_url( 'assets/css/screen.css', PERFTITLE_FILE ), array(), PERFTITLE_VERSION );
 		wp_enqueue_script( 'perftitle-screen', plugins_url( 'assets/js/screen.js', PERFTITLE_FILE ), array( 'wp-api-fetch' ), PERFTITLE_VERSION, true );
+		wp_enqueue_script( 'perftitle-chart', plugins_url( 'assets/js/chart.js', PERFTITLE_FILE ), array( 'wp-api-fetch', 'perftitle-screen' ), PERFTITLE_VERSION, true );
 		$config = array(
 			'listUrl'   => self::url(),
 			'googleUrl' => self::url( array( 'tab' => 'google' ) ),

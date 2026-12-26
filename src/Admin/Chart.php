@@ -9,11 +9,34 @@ namespace Performant\SeoTitleTesting\Admin;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Performant\SeoTitleTesting\Google\Property;
 
 /**
  * Turns the two date-grouped answers into one entry per day. No I/O; nothing is stored.
  */
 final class Chart {
+
+	/**
+	 * What the panel and the route say when Search Console is not connected.
+	 */
+	public static function not_connected_text(): string {
+		return __( 'Connect Search Console to see the daily numbers. The stored result is unchanged.', 'performant-seo-title-testing' );
+	}
+
+	/**
+	 * The area under a finished test's result: the button, or why there is none.
+	 *
+	 * @param int $id Test id.
+	 */
+	public static function area( int $id ): void {
+		printf( '<div data-perftitle-chart data-id="%d">', $id ); // phpcs:ignore WordPress.Security.EscapeOutput -- An integer.
+		if ( Property::is_connected() ) {
+			printf( '<button type="button" class="button" data-perftitle-chart-button>%s</button>', esc_html__( 'Show daily numbers', 'performant-seo-title-testing' ) );
+		} else {
+			printf( '<p>%s</p>', esc_html( self::not_connected_text() ) );
+		}
+		echo '</div>';
+	}
 
 	/**
 	 * The series.

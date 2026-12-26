@@ -50,6 +50,9 @@ final class Panel {
 		if ( Tests::FINISHED === $row['state'] && '' !== (string) $row['verdict'] ) {
 			printf( '<p class="perftitle-limits">%s</p>', esc_html( Verdict::limits() ) );
 		}
+		if ( Tests::FINISHED === $row['state'] ) {
+			Chart::area( $id );
+		}
 		if ( Tests::KEPT === $row['decision'] && (int) $row['applied'] ) {
 			self::kept_note( $row );
 		}
