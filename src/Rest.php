@@ -11,6 +11,7 @@ use Performant\SeoTitleTesting\Google\Credentials;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Google\Token;
 use Performant\SeoTitleTesting\Jobs\DailyJob;
+use Performant\SeoTitleTesting\Pages\Finder;
 use Performant\SeoTitleTesting\Tests\Starter;
 use WP_Error;
 use WP_REST_Request;
@@ -90,6 +91,15 @@ final class Rest {
 					'title' => $title,
 					'days'  => $days,
 				),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/pages/find',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( self::class, 'pages_find' ),
+				'permission_callback' => array( self::class, 'allowed' ),
 			)
 		);
 		self::google_routes();
@@ -191,6 +201,30 @@ final class Rest {
 				)
 			);
 		}
+	}
+
+	/**
+	 * POST /pages/find: F10, nothing stored.
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function pages_find() {
+		if ( ! Lifecycle::ensure() ) {
+			return self::no_table();
+		}
+		if ( ! Property::is_connected() ) {
+			return self::refusal( 'perftitle_not_connected', __( 'Connect Search Console first', 'performant-seo-title-testing' ), 409 );
+		}
+		$found = Finder::find();
+		if ( is_wp_error( $found ) ) {
+			return self::refusal(
+				'perftitle_numbers_unavailable',
+				/* translators: %s: the reason. */
+				sprintf( __( 'Search Console numbers unavailable: %s', 'performant-seo-title-testing' ), Google\Client::numbers_reason( $found ) ),
+				502
+			);
+		}
+		return new WP_REST_Response( $found, 200 );
 	}
 
 	/**

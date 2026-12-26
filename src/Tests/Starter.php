@@ -115,12 +115,12 @@ final class Starter {
 	}
 
 	/**
-	 * Step 1.1: the post a page string names, or the refusal.
+	 * Step 1.1: the post a page string names, or the refusal. Also F10's rule for the pages it lists.
 	 *
 	 * @param string $page Digits (a post ID) or an address.
 	 * @return WP_Post|WP_Error
 	 */
-	private static function resolve( string $page ) {
+	public static function resolve( string $page ) {
 		$id = self::post_id_for( trim( $page ) );
 		if ( $id < 1 ) {
 			return self::bad_page();
