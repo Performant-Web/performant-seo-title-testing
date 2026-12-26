@@ -145,15 +145,46 @@ class StarterTest extends WP_UnitTestCase {
 		$draft    = self::factory()->post->create( array( 'post_status' => 'draft' ) );
 		$password = self::factory()->post->create( array( 'post_password' => 'x' ) );
 		$attach   = self::factory()->attachment->create();
-		$posts    = self::factory()->post->create( array( 'post_type' => 'page' ) );
-		update_option( 'show_on_front', 'page' );
-		update_option( 'page_for_posts', $posts );
-		foreach ( array( (string) $draft, (string) $password, (string) $attach, (string) $posts, get_permalink( $posts ), 'https://other.example/x', '999999' ) as $page ) {
+		foreach ( array( (string) $draft, (string) $password, (string) $attach, 'https://other.example/x', '999999' ) as $page ) {
 			$this->assertSame( 'perftitle_bad_page', $this->code( Starter::preview( $page ) ), $page );
 			$this->assertSame( 'perftitle_bad_page', $this->code( Starter::start( $page, 'T', 14 ) ), $page );
 		}
 		$this->assertSame( array(), $this->requests );
 		$this->assertNull( Tests::open() );
+	}
+
+	private function posts_page( array $fields = array() ): int {
+		$this->set_permalink_structure( '/%postname%/' );
+		$defaults = array(
+			'post_type'  => 'page',
+			'post_title' => 'Blog',
+		);
+		$blog     = self::factory()->post->create( $fields + $defaults );
+		update_option( 'show_on_front', 'page' );
+		update_option( 'page_for_posts', $blog );
+		return $blog;
+	}
+
+	public function test_posts_page_is_accepted_and_starts() {
+		$blog         = $this->posts_page();
+		$this->bodies = array( '<title>Blog Old</title>', '<title>Blog Old</title>', '<title>Blog Old</title>', '<title>New Blog Title</title>' );
+		foreach ( array( (string) $blog, get_permalink( $blog ) ) as $page ) {
+			$this->assertIsArray( Starter::preview( $page ), $page );
+		}
+		$row = Starter::start( (string) $blog, 'New Blog Title', 14 );
+		$this->assertIsArray( $row );
+		$this->assertSame( $blog, (int) $row['post_id'] );
+		$this->assertSame( 'waiting', $row['state'] );
+	}
+
+	public function test_posts_page_keeps_the_other_refusals() {
+		$draft = $this->posts_page( array( 'post_status' => 'draft' ) );
+		$this->assertSame( 'perftitle_bad_page', $this->code( Starter::preview( (string) $draft ) ) );
+		$locked = $this->posts_page( array( 'post_password' => 'x' ) );
+		$this->assertSame( 'perftitle_bad_page', $this->code( Starter::start( (string) $locked, 'T', 14 ) ) );
+		$this->posts_page();
+		$this->bodies = array( '<title>A</title><meta name="robots" content="noindex">' );
+		$this->assertSame( 'perftitle_not_testable', $this->code( Starter::preview( (string) get_option( 'page_for_posts' ) ) ) );
 	}
 
 	public function test_front_page_by_home_url() {

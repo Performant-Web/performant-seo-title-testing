@@ -155,7 +155,7 @@ final class TestsTable extends WP_List_Table {
 		if ( ! get_post( (int) $item['post_id'] ) ) {
 			return $url;
 		}
-		return sprintf( '<a href="%s">%s</a><br><span class="perftitle-url">%s</span>', esc_url( (string) $item['url'] ), esc_html( get_the_title( (int) $item['post_id'] ) ), $url );
+		return sprintf( '<a href="%s">%s</a><br><span class="perftitle-url">%s</span>', esc_url( (string) $item['url'] ), esc_html( Labels::headline( $item ) ), $url );
 	}
 
 	/**

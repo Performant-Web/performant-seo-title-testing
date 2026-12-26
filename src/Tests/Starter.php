@@ -133,10 +133,6 @@ final class Starter {
 		if ( ! $type || ! $type->public || 'attachment' === $post->post_type ) {
 			return self::bad_page();
 		}
-		$posts_page = 'page' === get_option( 'show_on_front' ) ? (int) get_option( 'page_for_posts' ) : 0;
-		if ( $posts_page && $posts_page === $post->ID ) {
-			return self::bad_page();
-		}
 		if ( function_exists( 'wc_get_page_id' ) && wc_get_page_id( 'shop' ) === $post->ID ) {
 			return self::bad_page();
 		}
@@ -161,7 +157,22 @@ final class Starter {
 		if ( untrailingslashit( home_url() ) === $bare ) {
 			return 'page' === get_option( 'show_on_front' ) ? (int) get_option( 'page_on_front' ) : 0;
 		}
-		return (int) url_to_postid( $page );
+		$id = (int) url_to_postid( $page );
+		return $id > 0 ? $id : self::posts_page_for( $page );
+	}
+
+	/**
+	 * The posts page's ID when the address is its permalink: core's url_to_postid() reads that address as the posts index, not a page.
+	 *
+	 * @param string $page An address on this site.
+	 */
+	private static function posts_page_for( string $page ): int {
+		$posts_page = 'page' === get_option( 'show_on_front' ) ? (int) get_option( 'page_for_posts' ) : 0;
+		$link       = $posts_page ? get_permalink( $posts_page ) : false;
+		if ( ! $link ) {
+			return 0;
+		}
+		return untrailingslashit( (string) strtok( $page, '?#' ) ) === untrailingslashit( $link ) ? $posts_page : 0;
 	}
 
 	/**

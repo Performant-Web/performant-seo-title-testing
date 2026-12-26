@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting\Tests\Admin;
 
+use Performant\SeoTitleTesting\Admin\Labels;
 use Performant\SeoTitleTesting\Admin\Panel;
 use Performant\SeoTitleTesting\Lifecycle;
 use Performant\SeoTitleTesting\Periods;
@@ -82,6 +83,21 @@ class PanelTest extends WP_UnitTestCase {
 		ob_start();
 		Panel::render( $row );
 		return (string) ob_get_clean();
+	}
+
+	public function test_posts_page_headline_is_labelled() {
+		$fields = array(
+			'post_type'  => 'page',
+			'post_title' => 'Blog',
+		);
+		$blog   = self::factory()->post->create( $fields );
+		$other  = self::factory()->post->create( $fields );
+		update_option( 'show_on_front', 'page' );
+		update_option( 'page_for_posts', $blog );
+		$row = $this->row( array( 'post_id' => $blog ) );
+		$this->assertSame( 'Blog (posts page)', Labels::headline( $row ) );
+		$this->assertStringContainsString( 'Blog (posts page)', $this->render( $row ) );
+		$this->assertSame( 'Blog', Labels::headline( $this->row( array( 'post_id' => $other ) ) ) );
 	}
 
 	public function test_waiting_counts_days_and_links() {
