@@ -29,9 +29,9 @@ Open Tools → SEO Title Testing, press Copy under Copy diagnostics and paste th
 
 == External services ==
 
-This plugin contacts Google Search Console only if you connect it with your own service-account key, and only when you ask: when you save the key, check a page for a test, and while a title test you started runs. It sends the address of the page being tested, the name of your Search Console property and the dates being compared, and gets back counts of clicks and impressions, average positions and the time Google last crawled the page. Nothing is sent to the plugin's authors.
+This plugin contacts Google Search Console only if you connect it with your own service-account key, and only when you ask: when you save the key, check a page for a test, when you press Find pages on the Tests tab (the site's pages with the most clicks in the last 28 days, shown and not stored), and while a title test you started runs. It sends the address of the page being tested, the name of your Search Console property and the dates being compared, and gets back counts of clicks and impressions, average positions and the time Google last crawled the page. Nothing is sent to the plugin's authors.
 
-Service hosts: oauth2.googleapis.com (to exchange your key for a short-lived access token), www.googleapis.com (the Search Console API: your properties, and clicks, impressions and positions) and searchconsole.googleapis.com (one inspection of the tested page while a test waits for Google to crawl it, which returns the crawl time and a link to Google's report). The page's address and the property's name are sent; the crawl time and the link are stored with the test.
+Service hosts: oauth2.googleapis.com (to exchange your key for a short-lived access token), www.googleapis.com (the Search Console API: your properties, clicks, impressions and positions, and the pages with the most clicks for Find pages) and searchconsole.googleapis.com (one inspection of the tested page while a test waits for Google to crawl it, which returns the crawl time and a link to Google's report). The page's address and the property's name are sent; the crawl time and the link are stored with the test.
 
 Google's terms of service: https://policies.google.com/terms
 

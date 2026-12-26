@@ -84,6 +84,16 @@ final class Screen {
 			'noNums'    => __( 'Search Console numbers unavailable: %s', 'performant-seo-title-testing' ),
 			/* translators: 1: a number of clicks, 2: 14 or 28. */
 			'unlikely'  => __( 'This page had %1$s clicks in the last %2$d days. A result needs at least 10 clicks in each period, so this test is unlikely to say anything.', 'performant-seo-title-testing' ),
+			'looking'   => __( 'Looking…', 'performant-seo-title-testing' ),
+			'findPages' => __( 'Find pages', 'performant-seo-title-testing' ),
+			'findIntro' => __( 'The pages of this site with the most clicks in the last 28 days, as Search Console reports them. This is not a list of pages to change.', 'performant-seo-title-testing' ),
+			'findNone'  => __( 'Search Console has no page numbers for the last 28 days.', 'performant-seo-title-testing' ),
+			/* translators: %d: how many pages Search Console listed. */
+			'findSome'  => __( 'None of the %d pages Search Console listed is a published post or page this plugin can test.', 'performant-seo-title-testing' ),
+			'colPage'   => __( 'Page', 'performant-seo-title-testing' ),
+			'colClicks' => __( 'Clicks', 'performant-seo-title-testing' ),
+			'colImpr'   => __( 'Impressions', 'performant-seo-title-testing' ),
+			'usePage'   => __( 'Use this page', 'performant-seo-title-testing' ),
 		);
 		wp_add_inline_script( 'perftitle-screen', 'window.perftitleScreen = ' . wp_json_encode( $config ) . ';', 'before' );
 	}
@@ -324,6 +334,23 @@ final class Screen {
 			<p data-perftitle-unlikely hidden></p>
 			<div class="notice notice-error inline" data-perftitle-notice hidden><p></p></div>
 		</form>
+		<?php
+		self::render_find();
+	}
+
+	/**
+	 * The Find pages block (F10), only when connected. Hidden until the script shows it, like the form.
+	 */
+	private static function render_find(): void {
+		if ( ! Property::is_connected() ) {
+			return;
+		}
+		?>
+		<div class="perftitle-find" data-perftitle-find hidden>
+			<p><button type="button" class="button" data-perftitle-find-button><?php esc_html_e( 'Find pages', 'performant-seo-title-testing' ); ?></button></p>
+			<div class="notice notice-error inline" data-perftitle-find-notice hidden><p></p></div>
+			<div data-perftitle-find-result></div>
+		</div>
 		<?php
 	}
 }

@@ -165,6 +165,88 @@
 					} );
 			} );
 		}
+
+		return reset;
+	}
+
+	// SPEC §8 F10: the pages with the most clicks. Nothing is stored; the button fills the form's address.
+	function initFind( box, reset ) {
+		const button = box.querySelector( '[data-perftitle-find-button]' );
+		const notice = box.querySelector( '[data-perftitle-find-notice]' );
+		const result = box.querySelector( '[data-perftitle-find-result]' );
+		const address = document.getElementById( 'perftitle-page' );
+		const text = ( tag, content ) => {
+			const element = document.createElement( tag );
+			element.textContent = content;
+			return element;
+		};
+
+		function row( item ) {
+			const tr = document.createElement( 'tr' );
+			const link = text( 'a', item.headline );
+			link.href = item.url;
+			link.target = '_blank';
+			link.rel = 'noopener';
+			const use = text( 'button', config.usePage );
+			use.type = 'button';
+			use.className = 'button';
+			use.addEventListener( 'click', function () {
+				address.value = item.url;
+				reset();
+				address.focus();
+			} );
+			const cells = [
+				link,
+				item.clicks.toLocaleString(),
+				item.impressions.toLocaleString(),
+				use,
+			];
+			cells.forEach( function ( content ) {
+				const td = document.createElement( 'td' );
+				td.append( content );
+				tr.append( td );
+			} );
+			return tr;
+		}
+
+		function show( found ) {
+			if ( ! found.pages.length ) {
+				const none = found.listed
+					? config.findSome.replace( '%d', found.listed )
+					: config.findNone;
+				result.append( text( 'p', none ) );
+				return;
+			}
+			const table = document.createElement( 'table' );
+			table.className = 'widefat striped';
+			const head = document.createElement( 'tr' );
+			[ config.colPage, config.colClicks, config.colImpr, '' ].forEach(
+				function ( label ) {
+					head.append( text( 'th', label ) );
+				}
+			);
+			const thead = document.createElement( 'thead' );
+			thead.append( head );
+			const tbody = document.createElement( 'tbody' );
+			found.pages.forEach( ( item ) => tbody.append( row( item ) ) );
+			table.append( thead, tbody );
+			result.append( text( 'p', config.findIntro ), table );
+		}
+
+		button.addEventListener( 'click', function () {
+			showError( notice, null );
+			result.textContent = '';
+			button.disabled = true;
+			button.textContent = config.looking;
+			post( '/pages/find', {} )
+				.then( show )
+				.catch( ( error ) => showError( notice, error ) )
+				.finally( function () {
+					button.disabled = false;
+					button.textContent = config.findPages;
+				} );
+		} );
+		box.hidden = false;
 	}
 
 	function selectText( text ) {
@@ -405,7 +487,11 @@
 		}
 		const form = document.getElementById( 'perftitle-form' );
 		if ( form && api ) {
-			initForm( form );
+			const reset = initForm( form );
+			const find = document.querySelector( '[data-perftitle-find]' );
+			if ( find ) {
+				initFind( find, reset );
+			}
 		}
 		document
 			.querySelectorAll( '[data-perftitle-action]' )
