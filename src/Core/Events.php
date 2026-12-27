@@ -19,7 +19,7 @@ use Performant\SeoTitleTesting\Periods;
  */
 final class Events {
 
-	private const OPTION      = 'perftitle_events';
+	public const OPTION       = 'perftitle_events';
 	private const RETAIN_DAYS = 90;
 	private const CAP         = 1000;
 

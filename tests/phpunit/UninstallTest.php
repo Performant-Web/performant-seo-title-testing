@@ -27,7 +27,7 @@ class UninstallTest extends WP_UnitTestCase {
 	 */
 	private function seed( bool $keep ): array {
 		global $wpdb;
-		$this->assertTrue( Lifecycle::ensure() );
+		$this->assertTrue( Lifecycle::migrate() ); // Not ensure(): see the other tests' set_up.
 		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			Lifecycle::table(),
 			array(

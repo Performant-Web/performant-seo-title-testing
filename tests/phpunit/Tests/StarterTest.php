@@ -38,7 +38,7 @@ class StarterTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		Lifecycle::ensure();
+		Lifecycle::migrate(); // Not ensure(): that trusts a stored version, and a test may leave one without its table.
 		global $wpdb;
 		$wpdb->query( 'DELETE FROM ' . Lifecycle::table() ); // phpcs:ignore WordPress.DB
 		update_option( 'perftitle_google_key', 'k' );

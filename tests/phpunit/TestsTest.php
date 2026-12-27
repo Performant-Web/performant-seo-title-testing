@@ -23,7 +23,7 @@ class TestsTest extends WP_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 		Periods::freeze( strtotime( '2026-06-15 12:00:00 UTC' ) );
-		Lifecycle::ensure();
+		Lifecycle::migrate(); // Not ensure(): that trusts a stored version, and a test may leave one without its table.
 		$GLOBALS['wpdb']->query( 'DELETE FROM `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 		Tests::forget();
 	}
@@ -33,6 +33,8 @@ class TestsTest extends WP_UnitTestCase {
 		delete_option( 'perftitle_jobs' );
 		delete_option( 'perftitle_lock_daily_check' );
 		Periods::freeze( null );
+		// A test may have dropped the table; ensure() trusts the stored version, so rebuild it.
+		Lifecycle::migrate();
 		parent::tear_down();
 	}
 

@@ -39,7 +39,7 @@ class MultisiteTest extends WP_UnitTestCase {
 	 * @return int The post id.
 	 */
 	private function seed(): int {
-		Lifecycle::ensure();
+		Lifecycle::migrate(); // Not ensure(): that trusts a stored version, and a test may leave one without its table.
 		$post = self::factory()->post->create();
 		Store::set( $post, 'New' );
 		Tests::create(

@@ -124,7 +124,7 @@ final class Tests {
 	 * @return array<string, mixed>|null
 	 */
 	public static function open(): ?array {
-		return self::memo( 'open', fn() => self::row( "WHERE decision = '' ORDER BY id DESC" ) );
+		return self::open_and_running()['open'];
 	}
 
 	/**
@@ -133,8 +133,40 @@ final class Tests {
 	 * @return array<string, mixed>|null
 	 */
 	public static function running(): ?array {
+		return self::open_and_running()['running'];
+	}
+
+	/**
+	 * Both lookups in one query (the Tests tab's budget, SPEC §10): the newest row of each kind.
+	 *
+	 * @return array{open: array<string, mixed>|null, running: array<string, mixed>|null}
+	 */
+	private static function open_and_running(): array {
+		return self::memo( 'open and running', array( self::class, 'read_open_and_running' ) );
+	}
+
+	/**
+	 * The query behind open_and_running(), once a request.
+	 *
+	 * @return array{open: array<string, mixed>|null, running: array<string, mixed>|null}
+	 */
+	public static function read_open_and_running(): array {
 		$states = array( self::UNCONFIRMED, self::WAITING, self::MEASURING );
-		return self::memo( 'running', fn() => self::row( 'WHERE state IN (' . self::placeholders( $states ) . ') ORDER BY id DESC', $states ) );
+		// Bounded: there is at most one open test, and running ones are a subset of it in practice.
+		$rows = self::rows( "WHERE decision = '' OR state IN (" . self::placeholders( $states ) . ') ORDER BY id DESC LIMIT 20', $states );
+		$out  = array(
+			'open'    => null,
+			'running' => null,
+		);
+		foreach ( $rows as $row ) {
+			if ( null === $out['open'] && '' === (string) $row['decision'] ) {
+				$out['open'] = $row;
+			}
+			if ( null === $out['running'] && in_array( $row['state'], $states, true ) ) {
+				$out['running'] = $row;
+			}
+		}
+		return $out;
 	}
 
 	/**

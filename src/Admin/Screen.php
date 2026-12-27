@@ -103,6 +103,7 @@ final class Screen {
 	 * Draw the screen.
 	 */
 	public static function render(): void {
+		self::prime_options();
 		Lifecycle::catch_up();
 		echo '<div class="wrap perftitle-wrap"><h1>' . esc_html__( 'SEO Title Testing', 'performant-seo-title-testing' ) . '</h1>';
 		if ( Lifecycle::cleaned() ) {
@@ -112,6 +113,27 @@ final class Screen {
 		self::render_body();
 		self::render_foot();
 		echo '</div>';
+	}
+
+	/**
+	 * Load the options of ours that are not autoloaded in one query each (SPEC §10's budget).
+	 *
+	 * Missing ones are cached as missing, so a later get_option() costs nothing.
+	 */
+	private static function prime_options(): void {
+		wp_prime_option_caches(
+			array(
+				Lifecycle::KEEP_DATA_OPTION,
+				\Performant\SeoTitleTesting\Core\Events::OPTION,
+				Lifecycle::STATE_OPTION,
+				Lifecycle::VERSION_OPTION,
+				\Performant\SeoTitleTesting\Google\Property::KEY_OPTION,
+				\Performant\SeoTitleTesting\Google\Property::PROPERTY_OPTION,
+			)
+		);
+		if ( is_multisite() ) {
+			wp_prime_network_option_caches( null, array( Lifecycle::CLEANED_OPTION, Lifecycle::DEACTIVATED_OPTION ) );
+		}
 	}
 
 	/**

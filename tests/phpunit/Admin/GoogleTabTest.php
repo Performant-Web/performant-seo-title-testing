@@ -43,7 +43,7 @@ class GoogleTabTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		Lifecycle::ensure();
+		Lifecycle::migrate(); // Not ensure(): that trusts a stored version, and a test may leave one without its table.
 		$GLOBALS['wpdb']->query( 'DELETE FROM `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 		Property::disconnect();
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
