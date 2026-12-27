@@ -22,7 +22,7 @@ class ChangeLogTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		Lifecycle::ensure();
+		Lifecycle::migrate(); // Not ensure(): that trusts a stored version, and a test may leave one without its table.
 		delete_option( 'perftitle_events' );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$_GET = array( 'tab' => 'log' );

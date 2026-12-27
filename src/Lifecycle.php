@@ -158,10 +158,16 @@ final class Lifecycle {
 		if ( self::cleaned() ) {
 			return false;
 		}
-		if ( (int) get_option( self::VERSION_OPTION, 0 ) >= self::DB_VERSION && self::table_exists() ) {
-			return true;
-		}
-		return self::migrate();
+		return self::table_ready() || self::migrate();
+	}
+
+	/**
+	 * Whether the table is there, without a query once the stored version says it was built.
+	 *
+	 * The probe runs only while the version is behind; migrate() (activation, upgrade) checks the table itself.
+	 */
+	public static function table_ready(): bool {
+		return (int) get_option( self::VERSION_OPTION, 0 ) >= self::DB_VERSION || self::table_exists();
 	}
 
 	/**

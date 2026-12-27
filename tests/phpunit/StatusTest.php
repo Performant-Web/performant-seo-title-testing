@@ -20,7 +20,7 @@ class StatusTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		Lifecycle::ensure();
+		Lifecycle::migrate(); // Not ensure(): that trusts a stored version, and a test may leave one without its table.
 		$GLOBALS['wpdb']->query( 'DELETE FROM `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 		delete_option( Lifecycle::STATE_OPTION );
 		Periods::freeze( strtotime( '2026-06-10 12:00:00 UTC' ) );
@@ -28,7 +28,8 @@ class StatusTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		Periods::freeze( null );
-		Lifecycle::ensure();
+		// A test may have dropped the table; ensure() trusts the stored version, so rebuild it.
+		Lifecycle::migrate();
 		parent::tear_down();
 	}
 
@@ -66,6 +67,7 @@ class StatusTest extends WP_UnitTestCase {
 		global $wpdb;
 		$wpdb->query( 'DROP TEMPORARY TABLE IF EXISTS `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		delete_option( Lifecycle::VERSION_OPTION );
 		Tests::forget();
 		Lifecycle::set_state( 'google_403', '2026-06-10 11:00:00' );
 		$header = $this->check( 'red', 'table' );

@@ -21,13 +21,8 @@ class ScreenBudgetTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		Lifecycle::ensure();
+		Lifecycle::migrate(); // Not ensure(): that trusts a stored version, and a test may leave one without its table.
 		$GLOBALS['wpdb']->query( 'DELETE FROM `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
-		update_option( 'perftitle_google_key', 'k' );
-		update_option( 'perftitle_google_property', 'p' );
-		// A configured site has both rows, autoloaded, so reading them costs no query of ours.
-		update_option( 'perftitle_keep_data', '0', true );
-		update_option( 'perftitle_events', array(), true );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$_GET = array();
 	}
@@ -39,33 +34,47 @@ class ScreenBudgetTest extends WP_UnitTestCase {
 	}
 
 	public function test_five_hundred_tests_within_budget() {
-		$this->assertSame( 500, perftitle_fixture_seed_tests( 500, strtotime( '2026-06-01 12:00:00 UTC' ) ) );
-		Tests::forget();
-
-		global $wpdb;
-		if ( ! defined( 'SAVEQUERIES' ) ) {
-			define( 'SAVEQUERIES', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
-		}
-		$wpdb->queries = array();
-		$wpdb->flush();
-		ob_start();
-		Screen::render();
-		$html = (string) ob_get_clean();
-
-		$ours = 0;
-		$sqls = array();
-		foreach ( (array) $wpdb->queries as $query ) {
-			if ( false !== strpos( (string) $query[0], Lifecycle::table() ) || false !== strpos( (string) $query[0], 'perftitle_' ) ) {
-				++$ours;
-				$sqls[] = substr( (string) $query[0], 0, 160 );
-			}
-		}
-		// On a network, one more: catch_up() reads the network's `perftitle_deactivated_at` (a finding, not a budget change).
-		$this->assertLessThanOrEqual( is_multisite() ? 9 : 8, $ours, 'Queries of ours on the Tests tab: ' . implode( ' | ', $sqls ) );
-		$this->assertGreaterThan( 0, $ours );
-
+		update_option( 'perftitle_google_key', 'k', false );
+		update_option( 'perftitle_google_property', 'p', false );
+		update_option( 'perftitle_keep_data', '0', false );
+		update_option( 'perftitle_events', array(), false );
+		$html = $this->render_with_five_hundred();
 		$this->assertSame( 20, (int) preg_match_all( '/data-colname="Page"/', $html ) );
 		$this->assertLessThan( strpos( $html, 'Test title 18<' ), strpos( $html, 'Test title 0<' ) );
 		$this->assertStringContainsString( "<span class='total-pages'>25</span>", $html );
+	}
+
+	public function test_never_configured_site_within_budget() {
+		foreach ( array( 'perftitle_google_key', 'perftitle_google_property', 'perftitle_keep_data', 'perftitle_events' ) as $name ) {
+			delete_option( $name );
+		}
+		$this->render_with_five_hundred();
+	}
+
+	/**
+	 * Seed 500 tests, draw the screen and assert the queries of ours.
+	 */
+	private function render_with_five_hundred(): string {
+		$this->assertSame( 500, perftitle_fixture_seed_tests( 500, strtotime( '2026-06-01 12:00:00 UTC' ) ) );
+		Tests::forget();
+		wp_cache_flush();
+
+		$sqls = array();
+		$spy  = static function ( $sql ) use ( &$sqls ) {
+			if ( false !== strpos( (string) $sql, 'perftitle_' ) ) {
+				$sqls[] = substr( (string) $sql, 0, 160 );
+			}
+			return $sql;
+		};
+		add_filter( 'query', $spy );
+		ob_start();
+		Screen::render();
+		$html = (string) ob_get_clean();
+		remove_filter( 'query', $spy );
+
+		$ours = count( $sqls );
+		$this->assertLessThanOrEqual( 8, $ours, 'Queries of ours on the Tests tab: ' . implode( ' | ', $sqls ) );
+		$this->assertGreaterThan( 0, $ours );
+		return $html;
 	}
 }
