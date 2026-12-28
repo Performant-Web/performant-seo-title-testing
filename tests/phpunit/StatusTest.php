@@ -74,6 +74,20 @@ class StatusTest extends WP_UnitTestCase {
 		$this->assertStringStartsWith( "The plugin's table could not be created", $header['text'] );
 	}
 
+	public function test_table_ready_means_built_and_current() {
+		$this->assertTrue( Lifecycle::table_ready() );
+		$this->assertStringContainsString( 'Table present', Status::diagnostics_text() );
+		$this->assertSame( 'yes', Status::diagnostics()['Table present'] );
+
+		update_option( Lifecycle::VERSION_OPTION, 0 );
+		$this->assertFalse( Lifecycle::table_ready() );
+		$this->assertSame( 'no', Status::diagnostics()['Table present'] );
+
+		Lifecycle::ensure();
+		$this->assertTrue( Lifecycle::table_ready() );
+		$this->assertSame( 'yes', Status::diagnostics()['Table present'] );
+	}
+
 	public function test_403() {
 		Lifecycle::set_state( 'google_403', '2026-06-10 11:00:00' );
 		$this->make( Tests::STOPPED, array( 'stop_reason' => Tests::STOP_TITLE_LOST ) );

@@ -84,6 +84,14 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertTrue( Lifecycle::table_exists() );
 	}
 
+	public function test_ensure_migrates_when_the_stored_version_is_behind() {
+		Lifecycle::activate( false );
+		update_option( Lifecycle::VERSION_OPTION, 0 );
+
+		$this->assertTrue( Lifecycle::ensure() );
+		$this->assertSame( (string) Lifecycle::DB_VERSION, (string) get_option( Lifecycle::VERSION_OPTION ) );
+	}
+
 	public function test_a_new_site_gets_its_table_and_loses_it_when_deleted() {
 		if ( ! is_multisite() ) {
 			$this->markTestSkipped( 'Multisite only.' );
