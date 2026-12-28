@@ -1,7 +1,7 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { wpCli } from './utils/debug-log';
 import { titleLab } from './utils/title-lab';
-import { SCREEN, clearTests, connectedSite, disconnectedSite, makeTest, setLab, testRow, type Row } from './utils/run';
+import { NS, SCREEN, clearTests, connectedSite, disconnectedSite, makeTest, setLab, testRow, type Row } from './utils/run';
 
 // QUALITY §9 accuracy: what the screens say equals the source of truth on a known state.
 // The Tests screen is compared with `wp performant-title list --format=json` (matched by test id),
@@ -29,6 +29,7 @@ const rate = ( clicks: number, impr: number ) => ( impr > 0 ? `${ ( ( 100 * clic
 const num = ( v: string | null ) => Number( v ).toLocaleString( 'en-US' );
 
 test.describe( 'The screens say what the source of truth says', () => {
+	test.describe.configure( { mode: 'serial' } );
 	const pages: number[] = [];
 	let finishedId = 0;
 	let measuringId = 0;
@@ -58,9 +59,6 @@ test.describe( 'The screens say what the source of truth says', () => {
 		stoppedId = makeTest( pages[ 1 ], {
 			test_title: 'Accuracy stopped', state: 'stopped', stop_reason: 'owner', decision: 'restored', applied: 0, started_at: '2026-01-10 08:05:00', finished_at: '2026-01-12 09:00:00', baseline_start: '2025-12-27', baseline_end: '2026-01-09',
 		} );
-		measuringId = makeTest( pages[ 2 ], {
-			test_title: 'Accuracy running', state: 'measuring', started_at: '2026-03-25 15:45:00', seen_at: '2026-03-26 10:00:00', crawl_at: '2026-03-27 06:30:00', baseline_start: '2026-03-11', baseline_end: '2026-03-24', test_start: '2026-03-28', test_end: '2026-04-10',
-		} );
 	} );
 
 	test.afterAll( async ( { requestUtils } ) => {
@@ -70,24 +68,6 @@ test.describe( 'The screens say what the source of truth says', () => {
 		titleLab( 'off' );
 		for ( const id of pages ) {
 			await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/pages/${ id }`, params: { force: true } } ).catch( () => {} );
-		}
-	} );
-
-	test( 'the Tests screen rows equal wp performant-title list', async ( { page } ) => {
-		const cli = JSON.parse( wpCli( 'performant-title list --format=json' ) ) as Row[];
-		expect( cli.map( ( r ) => Number( r.id ) ).sort() ).toEqual( [ finishedId, measuringId, stoppedId ].sort() );
-
-		await page.goto( SCREEN );
-		await expect( page.locator( '#the-list tr' ) ).toHaveCount( cli.length );
-		for ( const item of cli ) {
-			const row = page.locator( '#the-list tr', { has: page.locator( `a[href*="test=${ item.id }"]` ) } );
-			const state = item.state === 'stopped' ? ( { owner: 'Stopped by you' } as Record< string, string > )[ String( item.stop_reason ) ] : STATE_TEXT[ String( item.state ) ];
-			expect( state, `no expected text for ${ item.state }/${ item.stop_reason }` ).toBeTruthy();
-			await expect( row.locator( 'td.column-state' ) ).toHaveText( state );
-			await expect( row.locator( 'td.column-test_title' ) ).toHaveText( String( item.test_title ) );
-			await expect( row.locator( 'td.column-verdict' ) ).toHaveText( item.verdict ? VERDICT_TEXT[ String( item.verdict ) ] : '—' );
-			await expect( row.locator( 'td.column-on_page' ) ).toHaveText( item.applied === '1' ? 'Test title' : 'Original title' );
-			await expect( row.locator( 'td.column-started' ) ).toHaveText( startedText( String( item.started_at ) ) );
 		}
 	} );
 
@@ -111,5 +91,29 @@ test.describe( 'The screens say what the source of truth says', () => {
 		};
 		expect( await cells( 'This page' ) ).toEqual( [ ...counts( 'page' ), Number( r.page_base_pos ).toFixed( 1 ), Number( r.page_test_pos ).toFixed( 1 ) ] );
 		expect( await cells( 'Rest of the site' ) ).toEqual( [ ...counts( 'rest' ), '—', '—' ] );
+
+		// One open test at a time: keep the finished one, then start the running one the next test lists.
+		wpCli( `eval '${ NS }\\Tests::keep( ${ finishedId } );'` );
+		measuringId = makeTest( pages[ 2 ], {
+			test_title: 'Accuracy running', state: 'measuring', started_at: '2026-03-25 15:45:00', seen_at: '2026-03-26 10:00:00', crawl_at: '2026-03-27 06:30:00', baseline_start: '2026-03-11', baseline_end: '2026-03-24', test_start: '2026-03-28', test_end: '2026-04-10',
+		} );
+	} );
+
+	test( 'the Tests screen rows equal wp performant-title list', async ( { page } ) => {
+		const cli = JSON.parse( wpCli( 'performant-title list --format=json' ) ) as Row[];
+		expect( cli.map( ( r ) => Number( r.id ) ).sort() ).toEqual( [ finishedId, measuringId, stoppedId ].sort() );
+
+		await page.goto( SCREEN );
+		await expect( page.locator( '#the-list tr' ) ).toHaveCount( cli.length );
+		for ( const item of cli ) {
+			const row = page.locator( '#the-list tr', { has: page.locator( `a[href*="test=${ item.id }"]` ) } );
+			const state = item.state === 'stopped' ? ( { owner: 'Stopped by you' } as Record< string, string > )[ String( item.stop_reason ) ] : STATE_TEXT[ String( item.state ) ];
+			expect( state, `no expected text for ${ item.state }/${ item.stop_reason }` ).toBeTruthy();
+			await expect( row.locator( 'td.column-state' ) ).toHaveText( state );
+			await expect( row.locator( 'td.column-test_title' ) ).toHaveText( String( item.test_title ) );
+			await expect( row.locator( 'td.column-verdict' ) ).toHaveText( item.verdict ? VERDICT_TEXT[ String( item.verdict ) ] : '—' );
+			await expect( row.locator( 'td.column-on_page' ) ).toHaveText( item.applied === '1' ? 'Test title' : 'Original title' );
+			await expect( row.locator( 'td.column-started' ) ).toHaveText( startedText( String( item.started_at ) ) );
+		}
 	} );
 } );
