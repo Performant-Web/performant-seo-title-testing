@@ -31,6 +31,7 @@ const num = ( v: string | null ) => Number( v ).toLocaleString( 'en-US' );
 test.describe( 'The screens say what the source of truth says', () => {
 	test.describe.configure( { mode: 'serial' } );
 	const pages: number[] = [];
+	const links: string[] = [];
 	let finishedId = 0;
 	let measuringId = 0;
 	let stoppedId = 0;
@@ -43,6 +44,7 @@ test.describe( 'The screens say what the source of truth says', () => {
 		for ( const n of [ 1, 2, 3 ] ) {
 			const p = await requestUtils.createPage( { title: `Accuracy page ${ n }`, content: 'Accuracy.', status: 'publish' } );
 			pages.push( p.id );
+			links.push( p.link );
 		}
 		setLab( {
 			now: Date.UTC( 2026, 2, 30, 12 ) / 1000,
@@ -54,9 +56,11 @@ test.describe( 'The screens say what the source of truth says', () => {
 		} );
 		const dates = { baseline_start: '2026-02-06', baseline_end: '2026-02-19' };
 		finishedId = makeTest( pages[ 0 ], {
+			url: links[ 0 ],
 			test_title: 'Accuracy finished', state: 'measuring', seen_at: '2026-02-21 10:00:00', crawl_at: '2026-03-05 06:30:00', test_start: '2026-03-06', test_end: '2026-03-19', ...dates,
 		} );
 		stoppedId = makeTest( pages[ 1 ], {
+			url: links[ 1 ],
 			test_title: 'Accuracy stopped', state: 'stopped', stop_reason: 'owner', decision: 'restored', applied: 0, started_at: '2026-01-10 08:05:00', finished_at: '2026-01-12 09:00:00', baseline_start: '2025-12-27', baseline_end: '2026-01-09',
 		} );
 	} );
@@ -95,6 +99,7 @@ test.describe( 'The screens say what the source of truth says', () => {
 		// One open test at a time: keep the finished one, then start the running one the next test lists.
 		wpCli( `eval '${ NS }\\Tests::keep( ${ finishedId } );'` );
 		measuringId = makeTest( pages[ 2 ], {
+			url: links[ 2 ],
 			test_title: 'Accuracy running', state: 'measuring', started_at: '2026-03-25 15:45:00', seen_at: '2026-03-26 10:00:00', crawl_at: '2026-03-27 06:30:00', baseline_start: '2026-03-11', baseline_end: '2026-03-24', test_start: '2026-03-28', test_end: '2026-04-10',
 		} );
 	} );
