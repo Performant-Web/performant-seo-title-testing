@@ -115,7 +115,7 @@ final class Tests {
 	 * @return array<string, mixed>|null
 	 */
 	public static function get( int $id ): ?array {
-		return self::row( 'WHERE id = %d', array( $id ) );
+		return self::row( 'by_id', array( $id ) );
 	}
 
 	/**
@@ -153,7 +153,7 @@ final class Tests {
 	public static function read_open_and_running(): array {
 		$states = array( self::UNCONFIRMED, self::WAITING, self::MEASURING );
 		// Bounded: there is at most one open test, and running ones are a subset of it in practice.
-		$rows = self::rows( "WHERE decision = '' OR state IN (" . self::placeholders( $states ) . ') ORDER BY id DESC LIMIT 20', $states );
+		$rows = self::rows( 'open', array( implode( ',', $states ) ) );
 		$out  = array(
 			'open'    => null,
 			'running' => null,
@@ -206,7 +206,7 @@ final class Tests {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public static function for_post( int $post_id ): array {
-		return self::rows( 'WHERE post_id = %d ORDER BY id ASC', array( $post_id ) );
+		return self::rows( 'for_post', array( $post_id ) );
 	}
 
 	/**
@@ -216,7 +216,7 @@ final class Tests {
 	 * @return array<string, mixed>|null
 	 */
 	public static function applied_for_post( int $post_id ): ?array {
-		return self::row( 'WHERE post_id = %d AND applied = 1 ORDER BY id DESC', array( $post_id ) );
+		return self::row( 'applied_for_post', array( $post_id ) );
 	}
 
 	/**
@@ -257,7 +257,7 @@ final class Tests {
 		if ( (int) $count < $cap ) {
 			return true;
 		}
-		foreach ( self::rows( "WHERE decision = 'restored' AND decided_at IS NOT NULL ORDER BY id ASC LIMIT %d", array( $cap ) ) as $row ) {
+		foreach ( self::rows( 'restored', array( $cap ) ) as $row ) {
 			if ( self::can_delete( $row ) ) {
 				return self::remove( (int) $row['id'] );
 			}
@@ -452,16 +452,15 @@ final class Tests {
 	 */
 	public static function list( array $args = array() ): array {
 		global $wpdb;
-		$where  = '';
-		$params = array();
-		if ( ! empty( $args['state'] ) ) {
-			$where    = 'WHERE state = %s';
-			$params[] = (string) $args['state'];
+		$state  = (string) ( $args['state'] ?? '' );
+		$params = '' === $state ? array() : array( $state );
+		$quiet  = $wpdb->suppress_errors( true );
+		// Two literal queries, never a WHERE built from input.
+		if ( '' === $state ) {
+			$total = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', Lifecycle::table() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		} else {
+			$total = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE state = %s', Lifecycle::table(), $state ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		}
-		$table = esc_sql( Lifecycle::table() );
-		$quiet = $wpdb->suppress_errors( true );
-		$sql   = "SELECT COUNT(*) FROM `{$table}` {$where}";
-		$total = $wpdb->get_var( $params ? $wpdb->prepare( $sql, $params ) : $sql ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name.
 		$wpdb->suppress_errors( $quiet );
 		if ( null === $total ) {
 			return array(
@@ -473,7 +472,7 @@ final class Tests {
 		$params[] = self::PER_PAGE;
 		$params[] = $offset;
 		return array(
-			'rows'  => self::rows( $where . ' ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d', $params ),
+			'rows'  => self::rows( '' === $state ? 'page' : 'page_in_state', $params ),
 			'total' => (int) $total,
 		);
 	}
@@ -487,9 +486,9 @@ final class Tests {
 	public static function all( string $state = '' ): array {
 		$cap = max( 1, (int) apply_filters( 'perftitle_max_tests', self::DEFAULT_CAP ) );
 		if ( '' === $state ) {
-			return self::rows( 'ORDER BY started_at DESC, id DESC LIMIT %d', array( $cap ) );
+			return self::rows( 'newest', array( $cap ) );
 		}
-		return self::rows( 'WHERE state = %s ORDER BY started_at DESC, id DESC LIMIT %d', array( $state, $cap ) );
+		return self::rows( 'newest_in_state', array( $state, $cap ) );
 	}
 
 	/**
@@ -556,7 +555,7 @@ final class Tests {
 		}
 		$found  = array();
 		$values = array_map( 'strval', $ids );
-		foreach ( self::rows( 'WHERE prior_test_id IN (' . self::placeholders( $values ) . ') ORDER BY id DESC', $values ) as $row ) {
+		foreach ( self::rows( 'successors', array( implode( ',', $values ) ) ) as $row ) {
 			$found[ (int) $row['prior_test_id'] ] = (int) $row['id'];
 		}
 		return $found;
@@ -595,15 +594,6 @@ final class Tests {
 	}
 
 	/**
-	 * A comma-separated list of %s placeholders.
-	 *
-	 * @param array<int, string> $values Values.
-	 */
-	private static function placeholders( array $values ): string {
-		return implode( ', ', array_fill( 0, count( $values ), '%s' ) );
-	}
-
-	/**
 	 * Run one UPDATE for a row, optionally only in given states.
 	 *
 	 * @param int                  $id     Test id.
@@ -613,25 +603,23 @@ final class Tests {
 	 */
 	private static function write( int $id, array $fields, array $states ) {
 		global $wpdb;
-		$sets   = array();
-		$params = array();
-		foreach ( $fields as $column => $value ) {
-			if ( null === $value ) {
-				$sets[] = "`{$column}` = NULL";
-			} else {
-				$sets[]   = "`{$column}` = %s";
-				$params[] = $value;
+		$quiet = $wpdb->suppress_errors( true );
+		$done  = false;
+		if ( ! $states ) {
+			$done = $wpdb->update( Lifecycle::table(), $fields, array( 'id' => $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		}
+		// One update per allowed state, so the state guard stays inside each statement. Stop at the
+		// first that changes the row: it may have moved the row into another allowed state.
+		foreach ( $states as $state ) {
+			$where = array(
+				'id'    => $id,
+				'state' => $state,
+			);
+			$done  = $wpdb->update( Lifecycle::table(), $fields, $where ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			if ( $done ) {
+				break;
 			}
 		}
-		$params[] = $id;
-		$guard    = '';
-		if ( $states ) {
-			$guard  = ' AND state IN (' . self::placeholders( $states ) . ')';
-			$params = array_merge( $params, array_values( $states ) );
-		}
-		$sql   = 'UPDATE `' . esc_sql( Lifecycle::table() ) . '` SET ' . implode( ', ', $sets ) . ' WHERE id = %d' . $guard;
-		$quiet = $wpdb->suppress_errors( true );
-		$done  = $wpdb->query( $wpdb->prepare( $sql, $params ) ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name and columns.
 		self::forget();
 		$wpdb->suppress_errors( $quiet );
 		return $done;
@@ -652,29 +640,61 @@ final class Tests {
 	}
 
 	/**
-	 * First row for a WHERE tail.
+	 * First row of a named query.
 	 *
-	 * @param string            $tail   SQL after the table name, with placeholders.
+	 * @param string            $name   Name of a query in rows() (one that ends in LIMIT 1).
 	 * @param array<int, mixed> $params Values.
 	 * @return array<string, mixed>|null
 	 */
-	private static function row( string $tail, array $params = array() ): ?array {
-		$rows = self::rows( $tail . ' LIMIT 1', $params );
-		return $rows[0] ?? null;
+	private static function row( string $name, array $params = array() ): ?array {
+		return self::rows( $name, $params )[0] ?? null;
 	}
 
 	/**
-	 * Rows for a WHERE tail.
+	 * Rows of a named query. Each SELECT is one literal string: the table goes in through %i, values
+	 * through placeholders. A list of states or ids is passed as one comma-separated string and
+	 * matched with FIND_IN_SET.
 	 *
-	 * @param string            $tail   SQL after the table name, with placeholders.
-	 * @param array<int, mixed> $params Values.
+	 * @param string            $name   Query name.
+	 * @param array<int, mixed> $params Values after the table.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function rows( string $tail, array $params = array() ): array {
+	private static function rows( string $name, array $params = array() ): array {
 		global $wpdb;
-		$sql   = 'SELECT * FROM `' . esc_sql( Lifecycle::table() ) . '` ' . $tail;
+		$rows  = null;
 		$quiet = $wpdb->suppress_errors( true );
-		$rows  = $wpdb->get_results( $params ? $wpdb->prepare( $sql, $params ) : $sql, ARRAY_A ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared -- Our own table name.
+		switch ( $name ) {
+			case 'by_id':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d LIMIT 1', Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+			case 'open':
+				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE decision = '' OR FIND_IN_SET( state, %s ) ORDER BY id DESC LIMIT 20", Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+			case 'for_post':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE post_id = %d ORDER BY id ASC', Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+			case 'applied_for_post':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE post_id = %d AND applied = 1 ORDER BY id DESC LIMIT 1', Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+			case 'restored':
+				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE decision = 'restored' AND decided_at IS NOT NULL ORDER BY id ASC LIMIT %d", Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+			case 'newest':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i ORDER BY started_at DESC, id DESC LIMIT %d', Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+			case 'newest_in_state':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE state = %s ORDER BY started_at DESC, id DESC LIMIT %d', Lifecycle::table(), $params[0], $params[1] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+			case 'page':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d', Lifecycle::table(), $params[0], $params[1] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+			case 'page_in_state':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE state = %s ORDER BY started_at DESC, id DESC LIMIT %d OFFSET %d', Lifecycle::table(), $params[0], $params[1], $params[2] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+			case 'successors':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE FIND_IN_SET( prior_test_id, %s ) ORDER BY id DESC', Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				break;
+		}
 		$wpdb->suppress_errors( $quiet );
 		return is_array( $rows ) ? $rows : array();
 	}
