@@ -161,8 +161,10 @@ class RestGoogleTest extends WP_UnitTestCase {
 	}
 
 	public function test_two_prefixes_offer_a_pick_and_only_a_matching_one_is_stored() {
-		update_option( 'home', 'http://example.org/blog' );
-		$home = 'http://example.org/';
+		// The scheme follows the site (home_url() uses is_ssl()); a fixed http:// would never match an https site.
+		$scheme = (string) wp_parse_url( home_url(), PHP_URL_SCHEME );
+		update_option( 'home', $scheme . '://example.org/blog' );
+		$home = $scheme . '://example.org/';
 		$this->connect( array( $home, $home . 'blog/' ) );
 		$this->assertSame( 'key_saved', Property::state() );
 		$this->assertSame( 'pick', Property::step4()['code'] );
