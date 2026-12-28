@@ -162,12 +162,11 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Whether the table is there, without a query once the stored version says it was built.
-	 *
-	 * The probe runs only while the version is behind; migrate() (activation, upgrade) checks the table itself.
+	 * Whether the table is built and at the current schema version. No query: a stored version that is
+	 * behind means the upgrade has not run, so ensure() must migrate rather than trust the table.
 	 */
 	public static function table_ready(): bool {
-		return (int) get_option( self::VERSION_OPTION, 0 ) >= self::DB_VERSION || self::table_exists();
+		return (int) get_option( self::VERSION_OPTION, 0 ) >= self::DB_VERSION;
 	}
 
 	/**

@@ -41,6 +41,7 @@ Google's privacy policy: https://policies.google.com/privacy
 
 = 0.1.0 =
 * In development.
+* Fixes an upgrade being skipped: a site whose stored database version is behind now runs its migrations when it next loads the Tests tab, REST, WP-CLI or a new site.
 * The Tests tab now stays within 8 database queries of ours with 500 tests, on a single site and on a network, however the options are stored.
 * The applied title also shows on page 1 of the posts page (v0.2 groundwork; the posts page can't be chosen for a test yet). Page 2 and later keep their titles.
 * On a phone, a test's numbers table scrolls inside its box instead of widening the page, and the tests list no longer draws the "Page" label over the page's name.
