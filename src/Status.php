@@ -231,7 +231,7 @@ final class Status {
 			'Plugin version'    => PERFTITLE_VERSION,
 			'Keep data'         => '1' === (string) get_option( Lifecycle::KEEP_DATA_OPTION, '0' ) ? 'on' : 'off',
 			'Database version'  => (string) get_option( Lifecycle::VERSION_OPTION, '' ),
-			'Table present'     => self::yes( Lifecycle::table_ready() ),
+			'Table up to date'  => self::yes( Lifecycle::table_ready() ),
 			'Active plugins'    => self::plugins(),
 			'Theme'             => wp_get_theme()->get( 'Name' ) . ' ' . wp_get_theme()->get( 'Version' ),
 			'Google'            => $google[ Property::state() ] ?? 'no key',

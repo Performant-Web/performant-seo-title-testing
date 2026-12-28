@@ -76,16 +76,16 @@ class StatusTest extends WP_UnitTestCase {
 
 	public function test_table_ready_means_built_and_current() {
 		$this->assertTrue( Lifecycle::table_ready() );
-		$this->assertStringContainsString( 'Table present', Status::diagnostics_text() );
-		$this->assertSame( 'yes', Status::diagnostics()['Table present'] );
+		$this->assertStringContainsString( 'Table up to date', Status::diagnostics_text() );
+		$this->assertSame( 'yes', Status::diagnostics()['Table up to date'] );
 
 		update_option( Lifecycle::VERSION_OPTION, 0 );
 		$this->assertFalse( Lifecycle::table_ready() );
-		$this->assertSame( 'no', Status::diagnostics()['Table present'] );
+		$this->assertSame( 'no', Status::diagnostics()['Table up to date'] );
 
 		Lifecycle::ensure();
 		$this->assertTrue( Lifecycle::table_ready() );
-		$this->assertSame( 'yes', Status::diagnostics()['Table present'] );
+		$this->assertSame( 'yes', Status::diagnostics()['Table up to date'] );
 	}
 
 	public function test_403() {
