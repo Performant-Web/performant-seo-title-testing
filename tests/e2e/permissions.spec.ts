@@ -68,6 +68,15 @@ test.describe( 'Who may use the screen and the routes', () => {
 		await context.close();
 	} );
 
+	test( 'a cookie request from an administrator without X-WP-Nonce is refused and changes nothing', async ( { page } ) => {
+		// The browser is the only place cookie authentication runs; PHPUnit's REST server skips it.
+		await page.goto( SCREEN );
+		wpCli( 'option update perftitle_keep_data 0' );
+		// /settings would store keep_data=true if the request got through, so a change would show.
+		expect( [ 401, 403 ] ).toContain( await status( page.request, 'POST', '/settings' ) );
+		expect( wpCli( 'option get perftitle_keep_data' ).trim() ).toBe( '0' );
+	} );
+
 	test( 'an administrator gets 404 for an unknown test', async ( { page } ) => {
 		await page.goto( SCREEN );
 		const nonce = await ( await page.request.get( '/wp-admin/admin-ajax.php?action=rest-nonce' ) ).text();
