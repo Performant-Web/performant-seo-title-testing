@@ -42,6 +42,7 @@ Google's privacy policy: https://policies.google.com/privacy
 == Changelog ==
 
 = 0.1.0 =
+* The release zip leaves out the internal review notes in `docs/`.
 * Fixes an upgrade being skipped: a site whose stored database version is behind now runs its migrations when it next loads the Tests tab, REST, WP-CLI or a new site.
 * The Tests tab stays within 8 database queries of ours with 500 tests on a single site.
 * You can test the posts page. Its applied title shows on page 1 of the posts page only; page 2 and later keep their own titles.
