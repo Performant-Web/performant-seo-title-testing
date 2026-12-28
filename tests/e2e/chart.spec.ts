@@ -31,6 +31,10 @@ test.describe( 'Show daily numbers', () => {
 		pageId = created.id;
 		const lab = JSON.stringify( { daily: { page: rows( 5, 100 ), rest: rows( 50, 1000 ) } } );
 		wpCli( `option update perftitle_lab '${ lab }' --format=json` );
+		// The eval below names our classes, which exist only while the plugin is active (the autoloader
+		// is loaded by the main file). Activate first: a plugin left inactive (e.g. by the org lifecycle
+		// spec's uninstall) would otherwise fail with "Class Lifecycle not found" in eval()'d code.
+		wpCli( 'plugin activate performant-seo-title-testing' );
 		wpCli(
 			`eval '\\Performant\\SeoTitleTesting\\Lifecycle::ensure(); \\Performant\\SeoTitleTesting\\Tests::create( array( "post_id" => ${ pageId }, "url" => get_permalink( ${ pageId } ), "original_title" => "Old", "test_title" => "New", "length_days" => 14, "state" => "finished", "applied" => 0, "started_at" => "2026-02-10 10:00:00", "seen_at" => "2026-02-11 10:00:00", "crawl_at" => "2026-03-01 06:30:00", "baseline_start" => "2026-02-16", "baseline_end" => "2026-02-28", "test_start" => "2026-03-02", "test_end" => "2026-03-18" ) );'`
 		);
