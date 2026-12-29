@@ -1,7 +1,7 @@
 import { test, expect } from '@wordpress/e2e-test-utils-playwright';
 import { wpCli } from './utils/debug-log';
 import { titleLab } from './utils/title-lab';
-import { NS, SCREEN, clearTests, connectedSite, disconnectedSite, makeTest, setLab, testRow, type Row } from './utils/run';
+import { NS, SCREEN, connectedSite, disconnectedSite, makeTest, setLab, testRow, type Row } from './utils/run';
 
 // QUALITY §9 accuracy: what the screens say equals the source of truth on a known state.
 // The Tests screen is compared with `wp performant-title list --format=json` (matched by test id),
