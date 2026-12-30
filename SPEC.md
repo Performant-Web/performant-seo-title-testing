@@ -99,6 +99,10 @@ On top of STANDARDS §1. Checked against §4: none leaves the product worse than
 8. **Send the Google key anywhere but Google, or show it.** The private key is used only to sign the token request to `https://oauth2.googleapis.com/token`, a fixed address: the `token_uri` inside an uploaded key file is checked, never followed. The key is never printed, exported, logged or put in Copy diagnostics; the screen shows only the service account's address.
 9. **Do unbounded work** (STANDARDS N8). One test is open at a time; the daily check makes at most 10 outside calls in a run (F4); the table and the log have row caps (§9).
 
+**v0.3 meta description tests (F13).** These lines extend 5 and 6 to the meta description:
+- Never write the description into Yoast SEO's or Rank Math's post meta or options; it is set through `wpseo_metadesc` and `rank_math/frontend/description` only, and the kept description is shown with a Copy button, never written to the SEO plugin.
+- Never show search engines a different description from visitors: the description callback reads nothing about who is asking, and a test asserts that a logged-out request and one with Googlebot's user agent get the same `<meta name="description">`.
+
 ## 7. Scope
 
 | Capability | In v0.1 |
@@ -148,7 +152,7 @@ v0.2 is built from the **later** items above that fit §6 Must never and need no
 | Other search engines | **not doing** in the next version; if users ask, one engine per version, each its own SPEC change | each needs its own account, host and API |
 | Term archives | **v0.3**, with its own uninstall review in the SPEC change: F12 (§8), §14 | needs term meta (§14) |
 | Date and author archives | **not doing** | no object holds the title; author addresses carry usernames (personal data) |
-| Meta description tests | **v0.3**, on sites with Yoast SEO or Rank Math only, through `wpseo_metadesc` and `rank_math/frontend/description`; with no SEO plugin the test is not offered | §15.9 |
+| Meta description tests | **v0.3**, on sites with Yoast SEO or Rank Math only, through `wpseo_metadesc` and `rank_math/frontend/description`; with no SEO plugin the test is not offered: F13 (§8) | §15.9 |
 
 None of the **later** or **not doing** items is built in v0.2. Open questions 7 and 8 (§15) belong to v0.2.
 
@@ -465,6 +469,26 @@ Empty, error and permission states: those of F2 and F8; there is no new one. Out
 - [ ] Given a table from v0.2 with rows, when the plugin is upgraded, then the column exists once, every existing row reads `post`, and running the migration again changes nothing.
 - [ ] Given the term's test is restored, then the next request shows the title the SEO plugin or WordPress gives it.
 
+**F13 Test a meta description (v0.3).** Code: `Tests\Starter`, `Title\Override`, `Title\Store`, `Title\Reader`, `Lifecycle`, `Verdict`, `Admin\Screen`, `Admin\Labels`, `Cli`, `Status`. In v0.1 and v0.2 only the `<title>` is tested. In v0.3, on a site where Yoast SEO or Rank Math is active, the meta description of a post or page (the posts page included, F9) can be tested instead. Term archives are out of scope for descriptions. The daily check, the result, Keep and Restore behave as in F4 to F7. What differs:
+1. *When it is offered.* Only while `defined( 'WPSEO_VERSION' ) || defined( 'RANK_MATH_VERSION' )` is true (§9). The "New test" form then shows a choice, **Title** (the default) or **Meta description**; with neither plugin active the choice is not shown, and REST `POST /tests` with `kind: description` answers 400 `perftitle_no_seo_plugin`, "Meta description tests need Yoast SEO or Rank Math". The field label follows the choice: "Test title" or "Test description".
+2. *One test at a time.* A description test is the one open test (§6 Must never 9, F5's comparison group): a title test and a description test never run together, and step 1's "a test is already open" refusal applies to both kinds.
+3. *Data.* The table gains `kind VARCHAR(12) NOT NULL DEFAULT 'title'`, holding `title` or `description`. For a `description` row, `original_title` and `test_title` hold the description text. The test text keeps the 255-character cap and is plain text through `sanitize_text_field`. The applied description is the post meta `_perftitle_description`, written and deleted by `Title\Store` as `_perftitle_title` is. The upgrade adds the column in one versioned, idempotent migration on `perftitle_db_version` (CORE C12, §14), in the same DB version as F12's `object_type` when both ship in one release; existing rows read `title`.
+4. *Steps 1.2, 3 and 6.* `Title\Reader` reads the content of `<meta name="description">` with `WP_HTML_Tag_Processor`, normalised as titles are. A page with no such tag gives an empty original description, which is allowed; the test text must differ from it (400 `perftitle_same_title`, "The test description is the same as the current one"). "Shows" means the content equals the test text after normalising.
+5. *F3.* `Title\Override` returns the applied description on `wpseo_metadesc` and `rank_math/frontend/description` at priority 999, on page 1 of the tested post only, under the same `perftitle_applied` condition as titles. Both plugins strip tags and escape after their filter (§15.9), so the callback returns plain text. The plugin never prints a tag of its own (§7). The callback reads nothing about who is asking (§6).
+6. *F4.* The daily check reads the description, not the title. If the SEO plugin is deactivated during a test, the check no longer finds the text and F3's `unconfirmed` rule applies unchanged.
+7. *F5.* The same numbers, verdicts and comparison; no new verdict. The limits paragraph gains one sentence for description tests: "Google often shows text of its own choosing instead of the meta description, so this change may not have been shown to searchers at all."
+8. *F6 and F7.* The same buttons and rules. The kept description is shown with a Copy button, with no write to the SEO plugin. The Log tab names the kind: "Description applied", "Description removed", as "Title applied", "Title removed".
+9. *CLI and Status.* `wp performant-title list` and `show` print `kind`. Copy diagnostics prints which SEO plugin enables description tests, or "none".
+
+Empty, error and permission states: those of F2 and F8, plus `perftitle_no_seo_plugin`. Out of scope: descriptions on term archives, `og:description` and Twitter descriptions, sites without Yoast SEO or Rank Math.
+- [ ] Given Yoast SEO is active and a post with the description "Old text", when a 14-day description test with "New text" is started, then a row exists with `kind` `description`, state `waiting`, and the post's page 1 has `<meta name="description" content="New text">`; the same with Rank Math.
+- [ ] Given neither Yoast SEO nor Rank Math is active, then the form shows no choice and `POST /tests` with `kind: description` answers 400 `perftitle_no_seo_plugin`.
+- [ ] Given a description test is open, when a title test is started, then it is refused as any second test is.
+- [ ] Given the description is applied, then a logged-out request, an administrator's and one with the user agent `Googlebot` get the same `<meta name="description">`, and no Yoast SEO or Rank Math post meta or option has changed.
+- [ ] Given the SEO plugin is deactivated during the test, then the next daily check finds no test text and the test becomes `unconfirmed` as F3 says.
+- [ ] Given a finished description test, then the result shows the limits paragraph with the description sentence, and no word from Must never 1.
+- [ ] Given a table from v0.2 with rows, when the plugin is upgraded, then `kind` exists once, every existing row reads `title`, and running the migration again changes nothing.
+
 ## 9. Design
 
 - **Components** (22, one job each; CORE excluded): `Tests` (the rows: create, change state, the one-open rule, the cap, the `deleted_post` hook), `Tests\Starter` (the checks and the order of F2's two steps), `Title\Store` (write and remove the applied title, recount, clear the post's cache, log), `Title\Override` (the three front-end filters), `Title\Reader` (the site's request to its own page; title, robots and canonical out of the HTML), `Google\Credentials` (validate, store, mask), `Google\Token` (sign, cache), `Google\Client` (the three API calls), `Google\Property` (match the site), `Periods` (Pacific days; baseline and test period dates; the "too recently" rule), `Verdict` (numbers in; difference, range and verdict out; no I/O), `Jobs\DailyJob` (steps 1 and 2 of F4 on CORE C5), `Jobs\Measure` (steps 3 to 6: crawl, ready, numbers, result), `ChangeLog` (the Log tab's view of C6), `Admin\Screen` (the menu entry, the assets, the New test form and the three tabs), `Admin\TestsTable` (the list of tests: a `WP_List_Table`, CORE C3), `Admin\Panel` (one test's panel and its buttons), `Admin\Labels` (the words for a state, stop reason and headline), `Rest` (the routes), `Status` (the status header, Site Health info, the diagnostics block's content), `Cli`, `Lifecycle` (activation, migrations, per-site tables, uninstall, the privacy-policy text).
@@ -578,6 +602,8 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 
 **v0.3 term archives (F12).** No new component. Changed: `Tests\Starter` (resolves a term archive address), `Title\Override` (one condition and the term meta), `Title\Store` (writes and deletes the term meta `_perftitle_title`), `Lifecycle` (the migration that adds `object_type`, and the recount of `perftitle_applied` over term meta too), `Tests` (`delete_term`), `Admin\Labels`. For a row whose `object_type` is `term`, `post_id` holds the term ID. No new option, transient, scheduled job, REST route or hook.
 
+**v0.3 meta description tests (F13).** No new component. The check that enables them is `defined( 'WPSEO_VERSION' ) || defined( 'RANK_MATH_VERSION' )`, in `Title\Override::description_supported()`. Changed: `Title\Override` (callbacks on `wpseo_metadesc` and `rank_math/frontend/description` at 999), `Title\Store` (post meta `_perftitle_description`), `Title\Reader` (reads `<meta name="description">`), `Tests\Starter` (`kind`, `perftitle_no_seo_plugin`), `Verdict` (the limits sentence), `Lifecycle` (the migration that adds `kind`, and the recount over both meta keys), `Admin\Screen`, `Admin\Labels`, `Cli`, `Status`. For a row whose `kind` is `description`, `original_title` and `test_title` hold the description text. `POST /tests` takes an optional `kind`, `title` (default) or `description`. No new option, transient, scheduled job, REST route or hook.
+
 ## 10. Performance budget
 
 | Context | Budget | How measured |
@@ -595,6 +621,7 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 | **v0.2** Find pages | at most 1 token request and 1 call to Google, no request to the site; at most 120 queries of ours (50 addresses resolved) | a test on that request |
 | **v0.2** Daily chart | at most 1 token request and 2 calls to Google, no request to the site; at most 6 queries of ours; nothing stored | a test on that request |
 | **v0.3** Front-end page while a term archive has an applied title | that archive's page 1: at most +1 query (reading its term meta, §15.10), only while a title is applied there; every other page +0; no script, style or element of ours | the same harness, with the archive |
+| **v0.3** Front-end page while a description is applied | +0 queries on every page; the tested post's page 1 reads the post meta already primed by the main query, as F3 does for titles (the posts page pays at most the one query §15.7 measured); no script, style or element of ours | the same harness, with Yoast SEO and with Rank Math |
 
 ## 11. Compatibility
 
@@ -606,6 +633,7 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 
 - **v0.2:** the posts page can be tested (F9). The WooCommerce shop page stays refused. A theme that prints its own `<title>` on the posts page behaves as F3 says: the test stays `unconfirmed`.
 - **v0.3:** term archives can be tested (F12): categories, tags, WooCommerce product categories and product tags, and public custom taxonomies, page 1 only. The WooCommerce shop page, date and author archives stay refused. A theme that prints its own `<title>` on an archive behaves as F3 says: the test stays `unconfirmed`.
+- **v0.3:** meta description tests (F13) only with Yoast SEO or Rank Math active, through their filters (§15.9). With neither, the test is not offered. A theme or plugin that prints a second `<meta name="description">` of its own does not change what the check reads first; if the first one is not ours, the test stays `unconfirmed`.
 
 ## 12. Tests that prove it
 
@@ -636,6 +664,7 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 | **v0.2** F11 | PHPUnit `Admin/ChartTest`, `RestTest`; Playwright `chart.spec` | the series has one entry per day with missing days at 0; the grey days are the days between the periods; refused unless `finished`; nothing stored; no word from Must never 1 |
 | **v0.2** Must never 7 | outbound-request logger | F10 and F11 contact only the four known hosts, and only after the owner's click |
 | **v0.3** F12 | PHPUnit `Title/OverrideTest`, `Tests/StarterTest`, `UninstallTest`, `LifecycleTest` (migration); Playwright `term-archive.spec` | start a test on a category archive and see the applied title on page 1 only, with Yoast SEO, Rank Math and neither; the refusals of F12; `delete_term` stops the test; the migration adds `object_type` once and existing rows read `post`; uninstall removes the term meta, and keeps it with Keep data |
+| **v0.3** F13 | PHPUnit `Title/OverrideTest`, `Title/ReaderTest`, `Tests/StarterTest`, `VerdictTest`, `UninstallTest`, `LifecycleTest` (migration), `StringsTest`; Playwright `description-test.spec` | start a description test with Yoast SEO active and see the meta tag change; the choice absent and REST 400 `perftitle_no_seo_plugin` with no SEO plugin; the same tag for Googlebot and visitors; the limits sentence; the migration adds `kind` once and existing rows read `title`; uninstall removes `_perftitle_description`, and keeps it with Keep data; no forbidden word |
 
 Edge cases to test, each with its expected result: a range end stored as −0.0004 (shown as `0.0`, no sign); a site in a subdirectory (the permalink is fetched and sent to Google as WordPress returns it); the static front page (testable; its `url` is the home URL with a trailing slash); the page set as the posts page (refused, `perftitle_bad_page`); the WooCommerce shop page, by address or by post ID (refused, `perftitle_bad_page`); a title with non-ASCII characters and an emoji, 255 characters long (stored and shown intact); a title of 255 multibyte characters plus one (refused); a start on the day a daylight-saving change happens in Pacific time (the periods are still whole calendar days); `lastCrawlTime` with nanoseconds (parsed); a crawl at 2026-03-05T06:30:00Z (the crawl day is 2026-03-04 in Pacific time, so `test_start` is 2026-03-05); the rest of the site with 0 impressions (`too-little`); a domain property and a `www` home URL (the page filter uses the permalink exactly); the post edited during the test (nothing changes: the applied title still shows); Yoast SEO deactivated during the test (the applied title still shows through WordPress's filter; the test continues); the job runner on Action Scheduler and on plain WP-Cron (the same results).
 
@@ -652,6 +681,7 @@ Edge cases to test, each with its expected result: a range end stored as −0.00
 
 - **v0.2:** *Find pages* and *Show daily numbers* are the owner's clicks. They call `www.googleapis.com` (one page-grouped query; two date-grouped queries) and, when the cached token is older than 55 minutes, `oauth2.googleapis.com`. What is sent: the property's name, the dates and, for the chart, the tested page's URL. What comes back is shown and not stored. No new host, no new personal data: a page address is public site content and the screen shows only counts. The readme's "External services" section lists both (readme.txt, #148).
 - **v0.3 term archives (F12):** no new host and no new personal data; term names and archive addresses are public site content.
+- **v0.3 meta description tests (F13):** no new host and no new personal data; a meta description is public site content.
 
 ## 14. Install, upgrade, deactivate, uninstall
 
@@ -668,6 +698,11 @@ Edge cases to test, each with its expected result: a range end stored as −0.00
   - *Activate:* the recount of `perftitle_applied` counts the term meta `_perftitle_title` too, so titles kept through a "Keep data" uninstall show again.
   - *Deactivate:* keeps the term meta, as it keeps the post meta.
   - *Uninstall:* deletes the term meta `_perftitle_title` on every site it already walks (`delete_metadata( 'term', 0, '_perftitle_title', '', true )`); with "Keep data" ticked it stays, with the post meta. `wp performant-title cleanup --network` does the same per site. Alternative considered: leave the term meta on uninstall; rejected, design-guidance 9 (uninstall cleans up).
+- **v0.3 meta description tests (F13), the uninstall review** (provisional, planner, 2026-12-30, before the first release, row 111):
+  - *Upgrade:* one versioned, idempotent migration on `perftitle_db_version` adds `kind VARCHAR(12) NOT NULL DEFAULT 'title'` (in the same DB version as `object_type` when both ship in one release); existing rows read `title`. Alternative considered: two new text columns for descriptions; rejected, because every reader would branch on which pair is filled anyway.
+  - *Activate:* the recount of `perftitle_applied` counts the post meta `_perftitle_description` with `_perftitle_title`.
+  - *Deactivate:* keeps `_perftitle_description`, as it keeps `_perftitle_title`.
+  - *Uninstall:* deletes the post meta `_perftitle_description` with `_perftitle_title`; with "Keep data" ticked both stay. `wp performant-title cleanup --network` does the same per site. Alternative considered: leave the meta; rejected, design-guidance 9.
 
 ## 15. Open questions
 
