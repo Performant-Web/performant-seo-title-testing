@@ -1,4 +1,5 @@
 === Performant SEO Title Testing ===
+Contributors: performantweb
 Tags: seo, title tag, search console, ctr, ab testing
 Requires at least: 6.8
 Tested up to: 7.2
