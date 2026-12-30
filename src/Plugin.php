@@ -49,6 +49,7 @@ final class Plugin {
 			\WP_CLI::add_command( 'performant-title', Cli::class );
 		}
 		add_action( 'deleted_post', array( Tests::class, 'on_deleted_post' ) );
+		add_action( 'delete_term', array( Tests::class, 'on_delete_term' ), 10, 1 );
 
 		/**
 		 * Fires once the plugin has booted.
