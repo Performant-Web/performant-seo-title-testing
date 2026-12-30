@@ -81,7 +81,9 @@ final class TestsTable extends WP_List_Table {
 		);
 		$this->items  = $list['rows'];
 		$ids          = array_map( 'intval', wp_list_pluck( $this->items, 'id' ) );
-		_prime_post_caches( array_map( 'intval', wp_list_pluck( $this->items, 'post_id' ) ), false, false );
+		$terms        = wp_list_filter( $this->items, array( 'object_type' => 'term' ) );
+		_prime_post_caches( array_map( 'intval', wp_list_pluck( wp_list_filter( $this->items, array( 'object_type' => 'term' ), 'NOT' ), 'post_id' ) ), false, false );
+		_prime_term_caches( array_map( 'intval', wp_list_pluck( $terms, 'post_id' ) ), false );
 		$this->successors = Tests::successors( $ids );
 		$this->set_pagination_args(
 			array(
@@ -146,13 +148,14 @@ final class TestsTable extends WP_List_Table {
 	}
 
 	/**
-	 * The page: its headline linked to its address, the address below. A deleted post shows the stored address only.
+	 * The page: its headline linked to its address, the address below. A deleted post or term shows the stored address only.
 	 *
 	 * @param array<string, mixed> $item A test row.
 	 */
 	protected function column_page( $item ): string {
-		$url = esc_html( (string) $item['url'] );
-		if ( ! get_post( (int) $item['post_id'] ) ) {
+		$url    = esc_html( (string) $item['url'] );
+		$exists = 'term' === ( $item['object_type'] ?? 'post' ) ? get_term( (int) $item['post_id'] ) instanceof \WP_Term : (bool) get_post( (int) $item['post_id'] );
+		if ( ! $exists ) {
 			return $url;
 		}
 		return sprintf( '<a href="%s">%s</a><br><span class="perftitle-url">%s</span>', esc_url( (string) $item['url'] ), esc_html( Labels::headline( $item ) ), $url );

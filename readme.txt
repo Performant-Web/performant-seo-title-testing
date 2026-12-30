@@ -50,6 +50,7 @@ Google's privacy policy: https://policies.google.com/privacy
 
 = Unreleased =
 * Upgrades the plugin's table to database version 2 (a new `object_type` column; existing tests read `post`), and deleting the plugin also removes the applied titles of category and tag archives unless "Keep data" is ticked. Nothing you see changes yet.
+* You can test the title of a category, tag or other public taxonomy archive. The applied title shows on page 1 of the archive only.
 
 = 0.1.0 =
 * Adds "Email me when a test finishes" on the Tests tab, off by default: one plain-text email to the site's administrator address when a result is ready.

@@ -137,6 +137,18 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/<t[dh] class=[\'"][^\'"]*column-page[^\'"]*column-primary/', $this->render() );
 	}
 
+	public function test_term_row_shows_the_archive_label() {
+		$shoes = self::factory()->category->create( array( 'name' => 'Shoes' ) );
+		$this->make(
+			array(
+				'post_id'     => $shoes,
+				'object_type' => 'term',
+				'url'         => 'https://example.org/category/shoes/',
+			)
+		);
+		$this->assertStringContainsString( '>Shoes (Category archive)</a>', $this->render() );
+	}
+
 	public function test_verdict_column_shows_the_label() {
 		$this->make( array( 'verdict' => 'higher' ) );
 		$this->make( array( 'url' => 'https://example.org/b/' ) );
