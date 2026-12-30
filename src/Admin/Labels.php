@@ -110,4 +110,16 @@ final class Labels {
 		}
 		return get_the_title( $id );
 	}
+
+	/**
+	 * A term archive's headline: "Shoes (Category archive)".
+	 *
+	 * @param \WP_Term $term The term.
+	 */
+	public static function term_label( \WP_Term $term ): string {
+		$taxonomy = get_taxonomy( $term->taxonomy );
+		$singular = $taxonomy ? $taxonomy->labels->singular_name : $term->taxonomy;
+		/* translators: 1: term name, 2: taxonomy singular name, such as Category. */
+		return sprintf( __( '%1$s (%2$s archive)', 'performant-seo-title-testing' ), $term->name, $singular );
+	}
 }

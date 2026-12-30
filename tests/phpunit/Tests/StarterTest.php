@@ -53,6 +53,8 @@ class StarterTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		wp_clear_scheduled_hook( 'perftitle_daily_check' );
+		unregister_taxonomy( 'perftitle_custom' );
+		unregister_taxonomy( 'private_tax' );
 		Periods::freeze( null );
 		Token::forget();
 		delete_option( Lifecycle::STATE_OPTION );
@@ -400,5 +402,80 @@ class StarterTest extends WP_UnitTestCase {
 		$this->assertArrayNotHasKey( 'numbers_error', $preview );
 		$this->assertCount( 1, $this->requests );
 		$this->assertSame( 0, $this->google_calls );
+	}
+
+	/**
+	 * A permalink structure and a term to test.
+	 *
+	 * @param string $taxonomy Taxonomy.
+	 * @param string $name     Term name.
+	 */
+	private function term_archive( string $taxonomy = 'category', string $name = 'Shoes' ): \WP_Term {
+		// set_permalink_structure() drops the taxonomies' permastructs, so add them back.
+		$this->set_permalink_structure( '/%postname%/' );
+		create_initial_taxonomies();
+		foreach ( array( 'perftitle_custom', 'private_tax' ) as $custom ) {
+			register_taxonomy( $custom, 'post', array( 'public' => 'private_tax' !== $custom ) );
+		}
+		flush_rewrite_rules();
+		$id = self::factory()->term->create(
+			array(
+				'taxonomy' => $taxonomy,
+				'name'     => $name,
+				'slug'     => sanitize_title( $name ),
+			)
+		);
+		return get_term( $id, $taxonomy );
+	}
+
+	public function test_a_term_archive_starts_for_a_category_a_tag_and_a_public_taxonomy() {
+		$this->bodies = array( '<title>Old</title>', '<title>Old</title>', '<title>Shoes for Every Day</title>' );
+		foreach ( array( 'category', 'post_tag', 'perftitle_custom' ) as $taxonomy ) {
+			global $wpdb;
+			$wpdb->query( 'DELETE FROM ' . Lifecycle::table() ); // phpcs:ignore WordPress.DB
+			$this->requests = array();
+			$term           = $this->term_archive( $taxonomy, 'Shoes ' . $taxonomy );
+			$link           = get_term_link( $term );
+			$row            = Starter::start( $link, 'Shoes for Every Day', 14 );
+			$this->assertIsArray( $row, $taxonomy );
+			$this->assertSame( 'term', $row['object_type'] );
+			$this->assertSame( $term->term_id, (int) $row['post_id'] );
+			$this->assertSame( $link, $row['url'] );
+			$this->assertContains( $row['state'], array( 'unconfirmed', 'waiting' ) );
+			$this->assertSame( 'Shoes for Every Day', get_term_meta( $term->term_id, Store::META_KEY, true )['title'] );
+		}
+	}
+
+	public function test_addresses_that_are_not_a_post_or_term_archive_are_refused() {
+		$term    = $this->term_archive();
+		$private = $this->term_archive( 'private_tax', 'Hidden' );
+		$user    = self::factory()->user->create( array( 'user_login' => 'writer' ) );
+		self::factory()->post->create( array( 'post_author' => $user ) );
+		$bad = array(
+			home_url( '/2026/03/' ),
+			get_author_posts_url( $user ),
+			home_url( '/category/' . $term->slug . '/page/2/' ),
+			home_url( '/unknown-archive/' ),
+		);
+		if ( is_string( get_term_link( $private ) ) ) {
+			$bad[] = get_term_link( $private );
+		}
+		foreach ( $bad as $page ) {
+			foreach ( array( Starter::preview( $page ), Starter::start( $page, 'T', 14 ) ) as $result ) {
+				$this->assertSame( 'perftitle_bad_page', $this->code( $result ), $page );
+				$this->assertSame( 'This address is not a published post, page or archive of this site', $result->get_error_message() );
+			}
+		}
+		$this->assertSame( array(), $this->requests );
+		$this->assertIsArray( Starter::preview( (string) self::factory()->post->create() ) );
+	}
+
+	public function test_preview_of_a_term_archive() {
+		$term    = $this->term_archive();
+		$preview = Starter::preview( get_term_link( $term ) );
+		$this->assertSame( 'term', $preview['object_type'] );
+		$this->assertSame( 'Shoes (Category archive)', $preview['headline'] );
+		$this->assertSame( $term->term_id, $preview['post_id'] );
+		$this->assertSame( 'post', Starter::preview( (string) self::factory()->post->create() )['object_type'] );
 	}
 }

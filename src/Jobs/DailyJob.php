@@ -151,7 +151,8 @@ final class DailyJob {
 	 * @return bool Whether the page still shows the test title.
 	 */
 	private static function title_step( array $progress, array $test ): bool {
-		$read = Reader::read( (int) $test['post_id'] );
+		$is_term = 'term' === ( $test['object_type'] ?? 'post' );
+		$read    = $is_term ? Reader::read_url( (string) $test['url'] ) : Reader::read( (int) $test['post_id'] );
 		if ( is_wp_error( $read ) ) {
 			self::write(
 				$progress,
@@ -194,11 +195,28 @@ final class DailyJob {
 	 * @param array<string, mixed> $test The row.
 	 */
 	private static function page_problem( array $test ): ?string {
+		if ( 'term' === ( $test['object_type'] ?? 'post' ) ) {
+			return self::term_problem( $test );
+		}
 		$post = get_post( (int) $test['post_id'] );
 		if ( ! $post || 'publish' !== $post->post_status || '' !== $post->post_password || ! is_post_type_viewable( $post->post_type ) ) {
 			return Tests::STOP_PAGE_GONE;
 		}
 		return get_permalink( $post ) !== $test['url'] ? Tests::STOP_URL_CHANGED : null;
+	}
+
+	/**
+	 * Step 1 for a term archive: the term is gone or no longer viewable, or its link changed (F12 item 4).
+	 *
+	 * @param array<string, mixed> $test The row.
+	 */
+	private static function term_problem( array $test ): ?string {
+		$term = get_term( (int) $test['post_id'] );
+		if ( ! $term instanceof \WP_Term || ! is_taxonomy_viewable( $term->taxonomy ) ) {
+			return Tests::STOP_PAGE_GONE;
+		}
+		$link = get_term_link( $term );
+		return $link !== $test['url'] ? Tests::STOP_URL_CHANGED : null;
 	}
 
 	/**
@@ -226,7 +244,8 @@ final class DailyJob {
 			return;
 		}
 		$title = (string) $test['test_title'];
-		Store::log( (int) $test['id'], (int) $test['post_id'], 'stopped', $title, $title, $reason );
+		$type  = 'term' === ( $test['object_type'] ?? 'post' ) ? 'term' : 'post';
+		Store::log( (int) $test['id'], (int) $test['post_id'], 'stopped', $title, $title, $reason, $type );
 		Jobs::unschedule( self::HOOK );
 	}
 

@@ -182,4 +182,11 @@ class ReaderTest extends WP_UnitTestCase {
 		$this->assertFalse( Reader::canonical_differs( 'HTTPS://Example.com/a/', 'https://example.com/a' ) );
 		$this->assertTrue( Reader::canonical_differs( 'https://example.com/b', 'https://example.com/a' ) );
 	}
+
+	public function test_read_url_gives_what_read_gives() {
+		$id = self::factory()->post->create();
+		$this->answer( '<html><head><title>Same</title><link rel="canonical" href="https://example.com/a/"></head></html>' );
+		$this->assertSame( Reader::read( $id ), Reader::read_url( get_permalink( $id ) ) );
+		$this->assertWPError( Reader::read_url( '' ) );
+	}
 }
