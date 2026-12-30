@@ -297,7 +297,7 @@ class StarterTest extends WP_UnitTestCase {
 
 	public function test_shop_page_refused_by_address_and_id() {
 		if ( ! function_exists( 'wc_get_page_id' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active' );
+			require_once __DIR__ . '/wc-stubs.php'; // Without WooCommerce, the shop page case still runs.
 		}
 		$shop = self::factory()->post->create( array( 'post_type' => 'page' ) );
 		update_option( 'woocommerce_shop_page_id', $shop );
@@ -457,9 +457,11 @@ class StarterTest extends WP_UnitTestCase {
 			home_url( '/category/' . $term->slug . '/page/2/' ),
 			home_url( '/unknown-archive/' ),
 		);
-		if ( is_string( get_term_link( $private ) ) ) {
-			$bad[] = get_term_link( $private );
-		}
+		// A non-public taxonomy may have no link from WordPress; then build the address by hand.
+		$private_link = get_term_link( $private );
+		$bad[]        = is_string( $private_link ) ? $private_link : home_url( '/private_tax/' . $private->slug . '/' );
+		$bad[]        = home_url( '/?private_tax=' . $private->slug );
+		$this->assertIsString( $bad[ count( $bad ) - 2 ], 'the non-viewable taxonomy address' );
 		foreach ( $bad as $page ) {
 			foreach ( array( Starter::preview( $page ), Starter::start( $page, 'T', 14 ) ) as $result ) {
 				$this->assertSame( 'perftitle_bad_page', $this->code( $result ), $page );
