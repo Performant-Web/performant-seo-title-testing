@@ -11,6 +11,7 @@ use Performant\SeoTitleTesting\ChangeLog;
 use Performant\SeoTitleTesting\Google\Credentials;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Lifecycle;
+use Performant\SeoTitleTesting\Mail\Finished;
 use Performant\SeoTitleTesting\Plugin;
 use Performant\SeoTitleTesting\Status;
 use Performant\SeoTitleTesting\Tests;
@@ -124,6 +125,7 @@ final class Screen {
 		wp_prime_option_caches(
 			array(
 				Lifecycle::KEEP_DATA_OPTION,
+				Finished::OPTION,
 				\Performant\SeoTitleTesting\Core\Events::OPTION,
 				Lifecycle::STATE_OPTION,
 				Lifecycle::VERSION_OPTION,
@@ -313,6 +315,7 @@ final class Screen {
 		$table = new TestsTable();
 		$table->prepare_items();
 		self::render_form();
+		self::render_email();
 		if ( $table->has_any() ) {
 			$table->views();
 			$table->display();
@@ -359,6 +362,32 @@ final class Screen {
 		</form>
 		<?php
 		self::render_find();
+	}
+
+	/**
+	 * The "Email me when a test finishes" box (SPEC §7, v0.3), off by default. Saving it needs JavaScript, like Keep data.
+	 */
+	private static function render_email(): void {
+		$to = (string) get_option( 'admin_email', '' );
+		?>
+		<div class="perftitle-email">
+			<p>
+				<label><input type="checkbox" data-perftitle-email <?php checked( Finished::enabled() ); ?>> <?php esc_html_e( 'Email me when a test finishes', 'performant-seo-title-testing' ); ?></label>
+				<span data-perftitle-email-saved hidden><?php esc_html_e( 'Saved.', 'performant-seo-title-testing' ); ?></span>
+			</p>
+			<p class="description">
+				<?php
+				if ( '' === $to ) {
+					esc_html_e( 'Your site has no administrator email address, so no email can be sent.', 'performant-seo-title-testing' );
+				} else {
+					/* translators: %s: the site's administrator email address. */
+					echo esc_html( sprintf( __( 'Sent to %s when a result is ready: the verdict and a link, nothing else.', 'performant-seo-title-testing' ), $to ) );
+				}
+				?>
+			</p>
+			<div class="notice notice-error inline" data-perftitle-email-notice hidden><p></p></div>
+		</div>
+		<?php
 	}
 
 	/**

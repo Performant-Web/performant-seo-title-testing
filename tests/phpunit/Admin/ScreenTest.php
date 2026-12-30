@@ -279,4 +279,39 @@ class ScreenTest extends WP_UnitTestCase {
 		}
 		// phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 	}
+
+	public function test_email_box_on_the_list_off_by_default() {
+		delete_option( 'perftitle_email_finished' );
+		update_option( 'admin_email', 'owner@example.org' );
+		$empty = $this->render();
+		$this->assertMatchesRegularExpression( '/<input type="checkbox" data-perftitle-email\s*>/', $empty );
+		$this->assertStringContainsString( 'Email me when a test finishes', $empty );
+		$this->assertStringContainsString( 'Sent to owner@example.org when a result is ready: the verdict and a link, nothing else.', $empty );
+		$this->assertLessThan( strpos( $empty, 'data-perftitle-email' ), strpos( $empty, 'id="perftitle-form"' ) );
+
+		update_option( 'perftitle_email_finished', '1' );
+		$this->make();
+		$rows = $this->render();
+		$this->assertSame( 1, $this->rows( $rows ) );
+		$this->assertMatchesRegularExpression( '/data-perftitle-email\s+checked=\'checked\'/', $rows );
+		$this->assertLessThan( strpos( $rows, 'data-colname="Page"' ), strpos( $rows, 'data-perftitle-email' ) );
+	}
+
+	public function test_email_box_escapes_or_explains_the_address() {
+		add_filter( 'pre_option_admin_email', fn() => 'a&b<i>@example.org' );
+		$this->assertStringContainsString( 'Sent to a&amp;b&lt;i&gt;@example.org when', $this->render() );
+		remove_all_filters( 'pre_option_admin_email' );
+		add_filter( 'pre_option_admin_email', '__return_empty_string' );
+		$html = $this->render();
+		remove_all_filters( 'pre_option_admin_email' );
+		$this->assertStringContainsString( 'Your site has no administrator email address, so no email can be sent.', $html );
+		$this->assertStringContainsString( 'data-perftitle-email', $html );
+	}
+
+	public function test_email_box_not_on_a_panel() {
+		$_GET['test'] = $this->make();
+		$html         = $this->render();
+		$this->assertStringNotContainsString( 'data-perftitle-email', $html );
+		$this->assertStringNotContainsString( 'Email me when a test finishes', $html );
+	}
 }

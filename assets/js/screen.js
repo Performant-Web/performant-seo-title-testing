@@ -444,21 +444,21 @@
 		}
 	}
 
-	function initFoot( box ) {
-		const saved = document.querySelector( '[data-perftitle-saved]' );
-		const notice = document.querySelector( '[data-perftitle-foot-notice]' );
+	// A settings tickbox (Keep data, Email me): save on change; on failure show why and put the box back.
+	function initSetting( box, key, saved, notice ) {
 		box.addEventListener( 'change', function () {
 			showError( notice, null );
 			saved.hidden = true;
 			api( {
 				path: NS + '/settings',
 				method: 'POST',
-				data: { keep_data: box.checked },
+				data: { [ key ]: box.checked },
 			} ).then(
 				function () {
 					saved.hidden = false;
 				},
 				function ( error ) {
+					box.checked = ! box.checked;
 					showError( notice, error );
 				}
 			);
@@ -468,7 +468,21 @@
 	document.addEventListener( 'DOMContentLoaded', function () {
 		const keep = document.querySelector( '[data-perftitle-keep]' );
 		if ( keep && api ) {
-			initFoot( keep );
+			initSetting(
+				keep,
+				'keep_data',
+				document.querySelector( '[data-perftitle-saved]' ),
+				document.querySelector( '[data-perftitle-foot-notice]' )
+			);
+		}
+		const email = document.querySelector( '[data-perftitle-email]' );
+		if ( email && api ) {
+			initSetting(
+				email,
+				'email_finished',
+				document.querySelector( '[data-perftitle-email-saved]' ),
+				document.querySelector( '[data-perftitle-email-notice]' )
+			);
 		}
 		document
 			.querySelectorAll( '[data-perftitle-copy-field]' )
