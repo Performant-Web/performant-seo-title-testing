@@ -15,6 +15,8 @@ Performant SEO Title Testing applies a new title to one page or post, waits for 
 
 It changes only the page's title element (the one in the browser tab and search results), and only when you press the button for it. It reads your own Search Console through a Google service-account key you create. Nothing is sent to the plugin's authors, and the plugin stores no personal data about your visitors.
 
+* Optional: an email to the site's administrator when a test finishes, off until you tick it.
+
 == Frequently Asked Questions ==
 
 = What happens when I delete the plugin? =
@@ -24,6 +26,10 @@ Deleting or deactivating the plugin removes its titles from your pages: each pag
 Deleting the plugin also removes its data: its table of tests, its event log, its settings and the titles it stored. With "Keep data when the plugin is deleted" ticked, the tests, the event log and the stored titles stay, so they come back if you install the plugin again. Your Google key is deleted either way.
 
 On a large network, run `wp performant-title cleanup --network` first: deleting the plugin cleans every site in one request, which can run out of time. If it is interrupted, run it again: each step can be repeated safely, so the run finishes the sites it did not reach.
+
+= Does the plugin send email? =
+
+Only if you tick "Email me when a test finishes" on the Tests tab. Then it sends one plain-text email per finished test to your site's administrator address (Settings → General), through your site's own mail: the verdict and a link to the result, nothing else.
 
 = How do I get help? =
 
@@ -42,6 +48,7 @@ Google's privacy policy: https://policies.google.com/privacy
 == Changelog ==
 
 = 0.1.0 =
+* Adds "Email me when a test finishes" on the Tests tab, off by default: one plain-text email to the site's administrator address when a result is ready.
 * The release zip leaves out the internal review notes in `docs/`.
 * Fixes an upgrade being skipped: a site whose stored database version is behind now runs its migrations when it next loads the Tests tab, REST, WP-CLI or a new site.
 * The Tests tab stays within 8 database queries of ours with 500 tests on a single site.
