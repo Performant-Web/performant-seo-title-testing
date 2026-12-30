@@ -95,12 +95,17 @@ final class Labels {
 	}
 
 	/**
-	 * The page's headline: the post's title (with "(posts page)" for the posts page), or the stored address when the post is gone.
+	 * The page's headline: the post's title (with "(posts page)" for the posts page), a term archive's label,
+	 * or the stored address when the post or term is gone.
 	 *
 	 * @param array<string, mixed> $row A test row.
 	 */
 	public static function headline( array $row ): string {
 		$id = (int) $row['post_id'];
+		if ( 'term' === ( $row['object_type'] ?? 'post' ) ) {
+			$term = get_term( $id );
+			return $term instanceof \WP_Term ? self::term_label( $term ) : (string) $row['url'];
+		}
 		if ( ! get_post( $id ) ) {
 			return (string) $row['url'];
 		}

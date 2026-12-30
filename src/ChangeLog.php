@@ -22,7 +22,7 @@ if ( ! class_exists( 'WP_List_Table' ) ) {
 
 /**
  * A read-only view of the event log's title changes. It writes nothing: every entry is written by Title\Store::log().
- * Cost on this screen: one option read, plus one lookup per distinct test and post on the page (SPEC §10).
+ * Cost on this screen: one option read, plus one lookup per distinct test, post and term on the page (SPEC §10).
  */
 final class ChangeLog extends WP_List_Table {
 
@@ -34,6 +34,13 @@ final class ChangeLog extends WP_List_Table {
 	 * @var array<int, \WP_Post|null>
 	 */
 	private array $posts = array();
+
+	/**
+	 * Term IDs on the page => the term, or null when it is gone.
+	 *
+	 * @var array<int, \WP_Term|null>
+	 */
+	private array $terms = array();
 
 	/**
 	 * Test IDs on the page => the test's row, or null when it is gone.
@@ -73,7 +80,7 @@ final class ChangeLog extends WP_List_Table {
 	}
 
 	/**
-	 * One entry as a row, with its test and post looked up once per page.
+	 * One entry as a row, with its test and post or term looked up once per page.
 	 *
 	 * @param array{time: string, kind: string, data: array<string, mixed>} $entry An event entry.
 	 * @return array<string, mixed>
@@ -82,10 +89,14 @@ final class ChangeLog extends WP_List_Table {
 		$data    = $entry['data'];
 		$test_id = (int) ( $data['test_id'] ?? 0 );
 		$post_id = (int) ( $data['post_id'] ?? 0 );
+		$is_term = 'term' === ( $data['object_type'] ?? 'post' );
 		if ( ! array_key_exists( $test_id, $this->tests ) ) {
 			$this->tests[ $test_id ] = Tests::get( $test_id );
 		}
-		if ( ! array_key_exists( $post_id, $this->posts ) ) {
+		if ( $is_term && ! array_key_exists( $post_id, $this->terms ) ) {
+			$term                    = get_term( $post_id );
+			$this->terms[ $post_id ] = $term instanceof \WP_Term ? $term : null;
+		} elseif ( ! $is_term && ! array_key_exists( $post_id, $this->posts ) ) {
 			$this->posts[ $post_id ] = get_post( $post_id );
 		}
 
@@ -93,6 +104,7 @@ final class ChangeLog extends WP_List_Table {
 			'time'    => (string) $entry['time'],
 			'test_id' => $test_id,
 			'post_id' => $post_id,
+			'is_term' => $is_term,
 			'action'  => (string) ( $data['action'] ?? '' ),
 			'reason'  => (string) ( $data['reason'] ?? '' ),
 			'before'  => (string) ( $data['before'] ?? '' ),
@@ -139,11 +151,16 @@ final class ChangeLog extends WP_List_Table {
 	}
 
 	/**
-	 * The post's headline, or a note that the post has been deleted.
+	 * The post's headline or the term archive's label, or a note that it has been deleted.
 	 *
 	 * @param array<string, mixed> $item A row.
 	 */
 	protected function column_page( $item ): string {
+		if ( $item['is_term'] ) {
+			$term = $this->terms[ (int) $item['post_id'] ] ?? null;
+			/* translators: %d: a term ID. */
+			return esc_html( $term ? Labels::term_label( $term ) : sprintf( __( 'Deleted archive #%d', 'performant-seo-title-testing' ), (int) $item['post_id'] ) );
+		}
 		$post = $this->posts[ (int) $item['post_id'] ] ?? null;
 		if ( ! $post ) {
 			/* translators: %d: a post ID. */

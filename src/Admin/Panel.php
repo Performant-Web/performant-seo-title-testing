@@ -133,12 +133,12 @@ final class Panel {
 	}
 
 	/**
-	 * F6's note under a kept title, with Copy and a link to edit the post.
+	 * F6's note under a kept title, with Copy and a link to edit the post, or the term for an archive.
 	 *
 	 * @param array<string, mixed> $row A test row.
 	 */
 	private static function kept_note( array $row ): void {
-		$edit = get_edit_post_link( (int) $row['post_id'], 'raw' );
+		$edit = self::edit_link( $row );
 		printf(
 			'<div class="perftitle-kept"><p>%s</p><p><button type="button" class="button" data-perftitle-copy="%s">%s</button>%s</p></div>',
 			esc_html__( "This title is shown while the plugin is active. To make it permanent, copy it into your SEO plugin's title field for this page, then press Stop applying this title.", 'performant-seo-title-testing' ),
@@ -146,6 +146,20 @@ final class Panel {
 			esc_html__( 'Copy', 'performant-seo-title-testing' ),
 			$edit ? ' <a href="' . esc_url( $edit ) . '">' . esc_html__( 'Edit the page', 'performant-seo-title-testing' ) . '</a>' : ''
 		);
+	}
+
+	/**
+	 * Where the owner edits the page's title: the post's edit screen, or the term's (where an SEO plugin sets an archive's title).
+	 *
+	 * @param array<string, mixed> $row A test row.
+	 */
+	private static function edit_link( array $row ): string {
+		$id = (int) $row['post_id'];
+		if ( 'term' !== ( $row['object_type'] ?? 'post' ) ) {
+			return (string) get_edit_post_link( $id, 'raw' );
+		}
+		$term = get_term( $id );
+		return $term instanceof \WP_Term ? (string) get_edit_term_link( $term, $term->taxonomy ) : '';
 	}
 
 	/**

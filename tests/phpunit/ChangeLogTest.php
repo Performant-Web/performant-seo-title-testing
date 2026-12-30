@@ -79,6 +79,41 @@ class ChangeLogTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '—', $html );
 	}
 
+	public function test_term_entry_shows_the_archive_label() {
+		$post  = self::factory()->post->create( array( 'post_title' => 'Headline here' ) );
+		$shoes = self::factory()->category->create( array( 'name' => 'Shoes' ) );
+		Store::log( 7, $post, 'applied', 'Old one', 'New one' );
+		Store::log( 8, $shoes, 'applied', 'Shoes - Site', 'Shoes for Every Day', '', 'term' );
+		Store::log( 9, 987654, 'stopped', 'Gone', '', TestsClass::STOP_PAGE_GONE, 'term' );
+
+		$html = $this->render();
+
+		$this->assertStringContainsString( '>Shoes (Category archive)<', $html );
+		$this->assertStringContainsString( 'Deleted archive #987654', $html );
+		$this->assertStringContainsString( '>Headline here<', $html );
+		$this->assertStringNotContainsString( 'Deleted post', $html );
+	}
+
+	public function test_log_page_with_mixed_entries_looks_each_object_up_once() {
+		for ( $i = 0; $i < 25; $i++ ) {
+			Store::log( $i, self::factory()->post->create(), 'applied', 'B', 'A' );
+			Store::log( 100 + $i, self::factory()->category->create(), 'applied', 'B', 'A', '', 'term' );
+		}
+		wp_cache_flush();
+		$table = new \Performant\SeoTitleTesting\ChangeLog();
+
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$table->prepare_items();
+		ob_start();
+		$table->display();
+		ob_get_clean();
+		$queries = $wpdb->num_queries - $before;
+
+		// One per distinct test, post and term on the page (50 tests, 25 posts, 25 terms), plus a few for options and meta.
+		$this->assertLessThanOrEqual( 110, $queries );
+	}
+
 	public function test_keeps_1000_and_pages_of_50() {
 		for ( $i = 1; $i <= 1001; $i++ ) {
 			Events::record(

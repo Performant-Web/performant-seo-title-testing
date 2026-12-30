@@ -100,6 +100,38 @@ class PanelTest extends WP_UnitTestCase {
 		$this->assertSame( 'Blog', Labels::headline( $this->row( array( 'post_id' => $other ) ) ) );
 	}
 
+	public function test_term_headline_is_the_archive_label() {
+		$shoes = self::factory()->category->create( array( 'name' => 'Shoes' ) );
+		$red   = self::factory()->tag->create( array( 'name' => 'Red' ) );
+		$term  = array( 'object_type' => 'term' );
+		$this->assertSame( 'Shoes (Category archive)', Labels::headline( $this->row( $term + array( 'post_id' => $shoes ) ) ) );
+		$this->assertSame( 'Red (Tag archive)', Labels::headline( $this->row( $term + array( 'post_id' => $red ) ) ) );
+		$gone = $this->row(
+			array(
+				'post_id'     => 987654,
+				'object_type' => 'term',
+				'url'         => 'https://example.org/category/gone/',
+			)
+		);
+		$this->assertSame( 'https://example.org/category/gone/', Labels::headline( $gone ) );
+	}
+
+	public function test_term_kept_note_links_to_the_term_edit_screen() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$shoes = self::factory()->category->create( array( 'name' => 'Shoes' ) );
+		$html  = $this->panel(
+			array(
+				'post_id'     => $shoes,
+				'object_type' => 'term',
+				'state'       => 'finished',
+				'decision'    => 'kept',
+				'applied'     => 1,
+			)
+		);
+		$this->assertStringContainsString( 'Shoes (Category archive)', $html );
+		$this->assertStringContainsString( 'href="' . esc_url( (string) get_edit_term_link( $shoes, 'category' ) ) . '">Edit the page', $html );
+	}
+
 	public function test_waiting_counts_days_and_links() {
 		$html = $this->panel(
 			array(
