@@ -74,13 +74,33 @@ final class Override {
 	}
 
 	/**
-	 * The applied title of the queried post, on a singular page and on page 1 of the posts page (SPEC §8 F9).
+	 * The applied title of the queried post, on a singular page, on page 1 of the posts page (SPEC §8 F9) and on page 1 of a term archive (F12).
 	 */
 	private static function queried_title(): string {
 		if ( is_singular() || self::is_posts_page() ) {
 			return self::applied_title( (int) get_queried_object_id() );
 		}
+		if ( ( is_category() || is_tag() || is_tax() ) && ! is_paged() ) {
+			return self::applied_term_title( (int) get_queried_object_id() );
+		}
 		return '';
+	}
+
+	/**
+	 * The applied title of a term, or '' when it has none. A value copied from another term is ignored (F12).
+	 *
+	 * @param int $term_id Term ID.
+	 */
+	public static function applied_term_title( int $term_id ): string {
+		if ( $term_id < 1 ) {
+			return '';
+		}
+		$value = get_term_meta( $term_id, Store::META_KEY, true );
+		if ( ! is_array( $value ) || (int) ( $value['term_id'] ?? 0 ) !== $term_id ) {
+			return '';
+		}
+		$title = $value['title'] ?? '';
+		return is_string( $title ) ? $title : '';
 	}
 
 	/**
