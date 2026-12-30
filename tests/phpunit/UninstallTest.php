@@ -45,12 +45,13 @@ class UninstallTest extends WP_UnitTestCase {
 		$posts = self::factory()->post->create_many( 2 );
 		foreach ( $posts as $post_id ) {
 			add_post_meta( $post_id, '_perftitle_title', array( 'title' => 'New' ) );
+			add_post_meta( $post_id, '_perftitle_description', array( 'description' => 'New text' ) );
 			add_post_meta( $post_id, '_other_plugin', 'theirs' );
 		}
 		$term = self::factory()->term->create();
 		add_term_meta( $term, '_perftitle_title', array( 'title' => 'New' ) );
 		add_term_meta( $term, '_other_plugin', 'theirs' );
-		update_option( 'perftitle_applied', 3 );
+		update_option( 'perftitle_applied', 5 );
 		update_option( 'perftitle_events', array( array( 'kind' => 'started' ) ), false );
 		update_option( 'perftitle_google_key', '{"private_key":"secret"}', false );
 		update_option( 'perftitle_google_property', 'sc-domain:example.org', false );
@@ -85,7 +86,7 @@ class UninstallTest extends WP_UnitTestCase {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery
 		return array(
 			'options'  => $wpdb->get_results( "SELECT * FROM {$wpdb->options} WHERE option_name NOT LIKE '%perftitle%' AND option_name <> 'cron' ORDER BY option_id", ARRAY_A ),
-			'postmeta' => $wpdb->get_results( "SELECT * FROM {$wpdb->postmeta} WHERE meta_key <> '_perftitle_title' ORDER BY meta_id", ARRAY_A ),
+			'postmeta' => $wpdb->get_results( "SELECT * FROM {$wpdb->postmeta} WHERE meta_key NOT IN ( '_perftitle_title', '_perftitle_description' ) ORDER BY meta_id", ARRAY_A ),
 			'termmeta' => $wpdb->get_results( "SELECT * FROM {$wpdb->termmeta} WHERE meta_key <> '_perftitle_title' ORDER BY meta_id", ARRAY_A ),
 		);
 		// phpcs:enable
@@ -102,11 +103,11 @@ class UninstallTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * How many `_perftitle_title` rows this site has, post meta and term meta together.
+	 * How many `_perftitle_title` and `_perftitle_description` rows this site has, post meta and term meta together.
 	 */
 	private function meta_rows(): int {
 		global $wpdb;
-		$posts = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = '_perftitle_title'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$posts = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key IN ( '_perftitle_title', '_perftitle_description' )" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		return $posts + (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->termmeta} WHERE meta_key = '_perftitle_title'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 	}
 
@@ -129,7 +130,7 @@ class UninstallTest extends WP_UnitTestCase {
 		$this->assertFalse( wp_next_scheduled( 'perftitle_daily_check' ) );
 		if ( $keep ) {
 			$this->assertSame( 1, $this->table_rows() );
-			$this->assertSame( 3, $this->meta_rows() );
+			$this->assertSame( 5, $this->meta_rows() );
 			$this->assertSame( self::KEPT, $this->our_options() );
 			return;
 		}
@@ -175,7 +176,7 @@ class UninstallTest extends WP_UnitTestCase {
 			$this->assertFalse( get_option( $option ), $option );
 		}
 		$this->assertFalse( get_transient( 'perftitle_google_token' ) );
-		$this->assertSame( '3', (string) get_option( 'perftitle_applied' ) );
+		$this->assertSame( '5', (string) get_option( 'perftitle_applied' ) );
 	}
 
 	public function test_other_options_and_post_meta_are_byte_identical() {
@@ -226,7 +227,7 @@ class UninstallTest extends WP_UnitTestCase {
 		wp_cache_flush();
 		$this->assertSame( $before, $this->our_options() );
 		$this->assertSame( 1, $this->table_rows() );
-		$this->assertSame( 3, $this->meta_rows() );
+		$this->assertSame( 5, $this->meta_rows() );
 		restore_current_blog();
 		$this->assertFalse( get_site_option( 'perftitle_cleaned' ) );
 	}
