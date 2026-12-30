@@ -98,6 +98,16 @@ class ReaderTest extends WP_UnitTestCase {
 		$this->assertFalse( Reader::read( $id )['noindex'] );
 	}
 
+	public function test_description_is_read_normalised_first_tag_wins_and_empty_without_a_tag() {
+		$id = self::factory()->post->create();
+		$this->answer( '<title>T</title><meta name="description" content="Old &amp; text"><meta name="description" content="Second">' );
+		$this->assertSame( 'Old & text', Reader::read( $id )['description'] );
+		$this->answer( '<title>T</title><meta NAME="Description" content="  Upper  case ">' );
+		$this->assertSame( 'Upper case', Reader::read( $id )['description'] );
+		$this->answer( '<title>T</title>' );
+		$this->assertSame( '', Reader::read( $id )['description'] );
+	}
+
 	public function test_canonical_is_returned() {
 		$id = self::factory()->post->create();
 		$this->answer( '<title>T</title><link rel="canonical" href="https://example.com/a/">' );

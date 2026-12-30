@@ -20,7 +20,7 @@ final class Reader {
 	 * Read a post's page as a logged-out visitor.
 	 *
 	 * @param int $post_id Post ID. Only its permalink is ever requested.
-	 * @return array{status: int, title: string, noindex: bool, canonical: ?string}|WP_Error
+	 * @return array{status: int, title: string, description: string, noindex: bool, canonical: ?string}|WP_Error
 	 */
 	public static function read( int $post_id ) {
 		$url = get_permalink( $post_id );
@@ -31,7 +31,7 @@ final class Reader {
 	 * Read an address on this site as a logged-out visitor (a post's permalink or a term archive's link).
 	 *
 	 * @param string $url The address; the only one ever requested.
-	 * @return array{status: int, title: string, noindex: bool, canonical: ?string}|WP_Error
+	 * @return array{status: int, title: string, description: string, noindex: bool, canonical: ?string}|WP_Error
 	 */
 	public static function read_url( string $url ) {
 		if ( '' === $url ) {
@@ -64,7 +64,8 @@ final class Reader {
 				array( 'status' => 502 )
 			);
 		}
-		$parsed['status'] = 200;
+		$parsed['description'] = (string) $parsed['description'];
+		$parsed['status']      = 200;
 		return $parsed;
 	}
 
@@ -104,13 +105,14 @@ final class Reader {
 	 * Parse the head: first title, robots, canonical. The title is null when there is none.
 	 *
 	 * @param string $html Page HTML.
-	 * @return array{title: ?string, noindex: bool, canonical: ?string}
+	 * @return array{title: ?string, description: ?string, noindex: bool, canonical: ?string}
 	 */
 	private static function parse( string $html ): array {
 		$out       = array(
-			'title'     => null,
-			'noindex'   => false,
-			'canonical' => null,
+			'title'       => null,
+			'description' => null,
+			'noindex'     => false,
+			'canonical'   => null,
 		);
 		$processor = new WP_HTML_Tag_Processor( $html );
 		while ( $processor->next_tag() ) {
@@ -121,6 +123,8 @@ final class Reader {
 				$out['title'] = self::collapse( (string) $processor->get_modifiable_text() );
 			} elseif ( 'META' === $tag && self::is_noindex_meta( $processor ) ) {
 				$out['noindex'] = true;
+			} elseif ( 'META' === $tag && null === $out['description'] && self::is_description_meta( $processor ) ) {
+				$out['description'] = self::normalise( (string) $processor->get_attribute( 'content' ) );
 			} elseif ( 'LINK' === $tag && null === $out['canonical'] ) {
 				$rel = $processor->get_attribute( 'rel' );
 				if ( is_string( $rel ) && in_array( 'canonical', (array) preg_split( '/\s+/', strtolower( $rel ) ), true ) ) {
@@ -153,6 +157,17 @@ final class Reader {
 		}
 		$values = array_map( 'trim', explode( ',', strtolower( $content ) ) );
 		return (bool) array_intersect( $values, array( 'noindex', 'none' ) );
+	}
+
+	/**
+	 * Whether the processor's current META is a description tag with a content attribute.
+	 *
+	 * @param WP_HTML_Tag_Processor $processor Processor on a META tag.
+	 */
+	private static function is_description_meta( WP_HTML_Tag_Processor $processor ): bool {
+		$name = $processor->get_attribute( 'name' );
+		return is_string( $name ) && 'description' === strtolower( trim( $name ) )
+			&& is_string( $processor->get_attribute( 'content' ) );
 	}
 
 	/**

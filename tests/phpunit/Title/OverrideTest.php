@@ -16,7 +16,7 @@ use WP_UnitTestCase;
  */
 class OverrideTest extends WP_UnitTestCase {
 
-	private const FILTERS = array( 'pre_get_document_title', 'wpseo_title', 'rank_math/frontend/title' );
+	private const FILTERS = array( 'pre_get_document_title', 'wpseo_title', 'rank_math/frontend/title', 'wpseo_metadesc', 'rank_math/frontend/description' );
 
 	public function set_up() {
 		parent::set_up();
@@ -35,7 +35,96 @@ class OverrideTest extends WP_UnitTestCase {
 		foreach ( self::FILTERS as $filter ) {
 			remove_filter( $filter, array( Override::class, 'escaped' ), 999 );
 			remove_filter( $filter, array( Override::class, 'plain' ), 999 );
+			remove_filter( $filter, array( Override::class, 'description' ), 999 );
 		}
+	}
+
+	private function post_with_description( string $text = 'New text' ): int {
+		update_option( 'perftitle_applied', 1 );
+		$id = self::factory()->post->create();
+		Store::set_description( $id, $text );
+		Override::register();
+		return $id;
+	}
+
+	private function assert_description_applies(): void {
+		$id    = $this->post_with_description();
+		$other = self::factory()->post->create();
+		// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound, WordPress.NamingConventions.ValidHookName.UseUnderscores -- invokes the SEO plugins' own filters (SPEC §15.2).
+		$this->go_to( get_permalink( $id ) );
+		$_SERVER['HTTP_USER_AGENT'] = 'Googlebot';
+		$before                     = get_num_queries();
+		$this->assertSame( 'New text', apply_filters( 'wpseo_metadesc', 'Old text', null ) );
+		$this->assertSame( 'New text', apply_filters( 'rank_math/frontend/description', 'Old text' ) );
+		$this->assertSame( $before, get_num_queries() );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( 'New text', apply_filters( 'wpseo_metadesc', 'Old text', null ) );
+
+		$this->go_to( get_permalink( $other ) );
+		$this->assertSame( 'Old text', apply_filters( 'wpseo_metadesc', 'Old text', null ) );
+		$this->assertSame( 'Old text', apply_filters( 'rank_math/frontend/description', 'Old text' ) );
+		$cat = self::factory()->category->create();
+		$this->go_to( get_category_link( $cat ) );
+		$this->assertSame( 'Old text', apply_filters( 'wpseo_metadesc', 'Old text', null ) );
+		// phpcs:enable
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_the_description_applies_with_yoast() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+		define( 'WPSEO_VERSION', '29.1' );
+		$this->assertTrue( Override::description_supported() );
+		$this->assert_description_applies();
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_the_description_applies_with_rank_math() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+		define( 'RANK_MATH_VERSION', '1.0.285' );
+		$this->assert_description_applies();
+	}
+
+	public function test_without_an_seo_plugin_no_description_callback_is_added() {
+		$id = $this->post_with_description();
+		$this->assertFalse( Override::description_supported() );
+		$this->assertFalse( has_filter( 'wpseo_metadesc', array( Override::class, 'description' ) ) );
+		$this->assertFalse( has_filter( 'rank_math/frontend/description', array( Override::class, 'description' ) ) );
+		$this->go_to( get_permalink( $id ) );
+		$this->assertStringNotContainsString( 'New text', wp_get_document_title() );
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_no_description_callback_when_nothing_is_applied() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+		define( 'WPSEO_VERSION', '29.1' );
+		update_option( 'perftitle_applied', 0 );
+		Override::register();
+		$this->assertFalse( has_filter( 'wpseo_metadesc', array( Override::class, 'description' ) ) );
+	}
+
+	public function test_a_copied_description_with_another_post_id_is_ignored() {
+		$id     = $this->post_with_description();
+		$copied = array(
+			'post_id'     => $id + 99,
+			'description' => 'Copied',
+		);
+		update_post_meta( $id, Store::DESCRIPTION_KEY, $copied );
+		$this->assertSame( '', Override::applied_description( $id ) );
 	}
 
 	private function has_ours( string $filter ): bool {
