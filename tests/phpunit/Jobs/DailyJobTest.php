@@ -56,6 +56,13 @@ class DailyJobTest extends WP_UnitTestCase {
 	 */
 	private $urls = array();
 
+	/**
+	 * Extra markup for the page head.
+	 *
+	 * @var string
+	 */
+	private $page_head = '';
+
 	public function set_up() {
 		parent::set_up();
 		Lifecycle::migrate(); // Not ensure(): that trusts a stored version, and a test may leave one without its table.
@@ -66,6 +73,7 @@ class DailyJobTest extends WP_UnitTestCase {
 		delete_option( 'perftitle_events' );
 		DailyJob::register();
 		$this->page_title  = 'New';
+		$this->page_head   = '';
 		$this->timeout     = false;
 		$this->during_read = null;
 		$this->hosts       = array();
@@ -97,7 +105,7 @@ class DailyJobTest extends WP_UnitTestCase {
 		}
 		return array(
 			'headers'  => array(),
-			'body'     => '<html><head><title>' . $this->page_title . '</title></head></html>',
+			'body'     => '<html><head><title>' . $this->page_title . '</title>' . $this->page_head . '</head></html>',
 			'response' => array(
 				'code'    => 200,
 				'message' => '',
@@ -374,5 +382,53 @@ class DailyJobTest extends WP_UnitTestCase {
 		$row = Tests::get( $id );
 		$this->assertSame( Tests::STOPPED, $row['state'] );
 		$this->assertSame( Tests::STOP_URL_CHANGED, $row['stop_reason'] );
+	}
+
+	/**
+	 * A running description test on a new post.
+	 *
+	 * @param string $state State.
+	 * @return array{0: int, 1: int} Test id and post id.
+	 */
+	private function make_description( string $state ): array {
+		$post = self::factory()->post->create( array( 'post_title' => 'Old' ) );
+		$id   = Tests::create(
+			array(
+				'post_id'        => $post,
+				'kind'           => 'description',
+				'url'            => get_permalink( $post ),
+				'original_title' => 'Old text',
+				'test_title'     => 'New text',
+				'state'          => $state,
+				'applied'        => 1,
+				'length_days'    => 14,
+				'baseline_start' => '2026-05-01',
+				'baseline_end'   => '2026-05-14',
+			)
+		);
+		return array( $id, $post );
+	}
+
+	public function test_a_description_row_moves_to_waiting_when_the_page_shows_the_text() {
+		list( $id )      = $this->make_description( Tests::UNCONFIRMED );
+		$this->page_head = '<meta name="description" content="New text">';
+		$this->run_check();
+		$this->assertSame( Tests::WAITING, Tests::get( $id )['state'] );
+	}
+
+	public function test_a_description_row_stays_unconfirmed_without_a_description_tag() {
+		list( $id ) = $this->make_description( Tests::UNCONFIRMED );
+		$this->run_check();
+		$row = Tests::get( $id );
+		$this->assertSame( Tests::UNCONFIRMED, $row['state'] );
+		$this->assertSame( '', (string) $row['found_title'] );
+	}
+
+	public function test_a_waiting_description_row_stops_when_the_tag_is_gone() {
+		list( $id ) = $this->make_description( Tests::WAITING );
+		$this->run_check();
+		$row = Tests::get( $id );
+		$this->assertSame( Tests::STOPPED, $row['state'] );
+		$this->assertSame( Tests::STOP_TITLE_LOST, $row['stop_reason'] );
 	}
 }

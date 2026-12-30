@@ -15,6 +15,7 @@ use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Jobs\DailyJob;
 use Performant\SeoTitleTesting\Periods;
 use Performant\SeoTitleTesting\Tests;
+use Performant\SeoTitleTesting\Title\Override;
 use Performant\SeoTitleTesting\Title\Reader;
 use Performant\SeoTitleTesting\Title\Store;
 use WP_Error;
@@ -54,6 +55,9 @@ final class Starter {
 			'headline'       => $target['headline'],
 			'original_title' => $read['title'],
 		);
+		if ( Override::description_supported() ) {
+			$result['original_description'] = $read['description'];
+		}
 		return $result + self::numbers( $target['url'] );
 	}
 
@@ -78,14 +82,23 @@ final class Starter {
 	 * Step 2: start a test.
 	 *
 	 * @param string $page  A post ID or an address on this site.
-	 * @param string $title The test title as typed.
+	 * @param string $title The test title (or description) as typed.
 	 * @param int    $days  14 or 28.
+	 * @param string $kind  title or description (F13).
 	 * @return array<string, mixed>|WP_Error The new row.
 	 */
-	public static function start( string $page, string $title, int $days ) {
+	public static function start( string $page, string $title, int $days, string $kind = 'title' ) {
+		$is_desc = 'description' === $kind;
+		$word    = $is_desc ? 'description' : 'title';
+		if ( $is_desc && ! Override::description_supported() ) {
+			return new WP_Error( 'perftitle_no_seo_plugin', 'Meta description tests need Yoast SEO or Rank Math', array( 'status' => 400 ) );
+		}
 		$target = self::resolve_target( $page );
 		if ( is_wp_error( $target ) ) {
 			return $target;
+		}
+		if ( $is_desc && 'term' === $target['object_type'] ) {
+			return new WP_Error( 'perftitle_bad_page', 'This address is not a published post or page of this site', array( 'status' => 400 ) );
 		}
 		$refusal = self::refuse_start( $target, $days );
 		if ( $refusal ) {
@@ -93,30 +106,34 @@ final class Starter {
 		}
 		$title = Reader::normalise( sanitize_text_field( $title ) );
 		if ( '' === $title || mb_strlen( $title ) > self::MAX_TITLE ) {
-			return new WP_Error( 'perftitle_bad_title', 'The test title must be 1 to 255 characters', array( 'status' => 400 ) );
+			return new WP_Error( 'perftitle_bad_title', "The test $word must be 1 to 255 characters", array( 'status' => 400 ) );
 		}
 		$read = self::read_testable( $target );
 		if ( is_wp_error( $read ) ) {
 			return $read;
 		}
-		if ( Reader::same( $title, $read['title'] ) ) {
-			return new WP_Error( 'perftitle_same_title', 'The test title is the same as the title the page has now', array( 'status' => 400 ) );
+		$current = $is_desc ? $read['description'] : $read['title'];
+		if ( Reader::same( $title, $current ) ) {
+			$message = $is_desc ? 'The test description is the same as the current one' : 'The test title is the same as the title the page has now';
+			return new WP_Error( 'perftitle_same_title', $message, array( 'status' => 400 ) );
 		}
 		if ( ! Tests::make_room() ) {
 			return new WP_Error( 'perftitle_full', 'The list of tests is full', array( 'status' => 409 ) );
 		}
-		$id = self::write_row( $target, $read['title'], $title, $days );
+		$id = self::write_row( $target, $current, $title, $days, $kind );
 		if ( $id < 1 ) {
 			return new WP_Error( 'perftitle_no_table', 'The test could not be saved', array( 'status' => 503 ) );
 		}
-		if ( 'term' === $target['object_type'] ) {
+		if ( $is_desc ) {
+			Store::set_description( $target['id'], $title );
+		} elseif ( 'term' === $target['object_type'] ) {
 			Store::set_term( $target['id'], $title );
 		} else {
 			Store::set( $target['id'], $title );
 		}
-		Store::log( $id, $target['id'], 'applied', $read['title'], $title, '', $target['object_type'] );
+		Store::log( $id, $target['id'], 'applied', $current, $title, '', $target['object_type'], $kind );
 		Jobs::schedule_daily( DailyJob::HOOK );
-		self::second_read( $id, $target['url'], $title );
+		self::second_read( $id, $target['url'], $title, $is_desc );
 		return Tests::get( $id ) ?? array();
 	}
 
@@ -268,7 +285,7 @@ final class Starter {
 	 * Step 1.2: read the page and refuse what can't be tested.
 	 *
 	 * @param array{object_type: string, id: int, url: string, headline: string} $target The post or term.
-	 * @return array{status: int, title: string, noindex: bool, canonical: ?string}|WP_Error
+	 * @return array{status: int, title: string, description: string, noindex: bool, canonical: ?string}|WP_Error
 	 */
 	private static function read_testable( array $target ) {
 		$read = Reader::read_url( $target['url'] );
@@ -307,19 +324,22 @@ final class Starter {
 				array( 'status' => 409 )
 			);
 		}
-		$last = Tests::last_title_change( $target['id'], $target['object_type'] );
+		$change = Tests::last_change( $target['id'], $target['object_type'] );
+		$last   = $change['time'];
 		if ( null === $last || ! Periods::too_soon( $last, $days ) ) {
 			return null;
 		}
+		$word     = $change['kind'];
 		$changed  = Periods::day( $last );
 		$earliest = Periods::earliest_start( $last, $days );
 		return new WP_Error(
 			'perftitle_too_soon',
 			sprintf(
-				"This page's title last changed on %1\$s. A new %2\$d-day test can start on %3\$s, when its baseline has one title throughout",
+				"This page's %4\$s last changed on %1\$s. A new %2\$d-day test can start on %3\$s, when its baseline has one %4\$s throughout",
 				self::show_date( $changed ),
 				$days,
-				self::show_date( $earliest )
+				self::show_date( $earliest ),
+				$word
 			),
 			array(
 				'status'     => 409,
@@ -336,13 +356,15 @@ final class Starter {
 	 * @param string                                                             $original The title the page has now.
 	 * @param string                                                             $title    The test title.
 	 * @param int                                                                $days     Test length.
+	 * @param string                                                             $kind     title or description.
 	 * @return int The new id, 0 on failure.
 	 */
-	private static function write_row( array $target, string $original, string $title, int $days ): int {
-		$prior             = Tests::applied_for_object( $target['object_type'], $target['id'] );
+	private static function write_row( array $target, string $original, string $title, int $days, string $kind ): int {
+		$prior             = Tests::applied_for_object( $target['object_type'], $target['id'], $kind );
 		list( $from, $to ) = Periods::baseline( Periods::today(), $days );
 		$fields            = array(
 			'object_type'    => $target['object_type'],
+			'kind'           => $kind,
 			'post_id'        => $target['id'],
 			'url'            => $target['url'],
 			'original_title' => mb_substr( $original, 0, self::MAX_STORED ),
@@ -371,8 +393,9 @@ final class Starter {
 	 * @param int    $id    Test id.
 	 * @param string $url   The page's address.
 	 * @param string $title The test title.
+	 * @param bool   $is_desc Whether to compare the description rather than the title.
 	 */
-	private static function second_read( int $id, string $url, string $title ): void {
+	private static function second_read( int $id, string $url, string $title, bool $is_desc ): void {
 		$read = Reader::read_url( $url );
 		if ( is_wp_error( $read ) ) {
 			Tests::transition(
@@ -385,7 +408,8 @@ final class Starter {
 			);
 			return;
 		}
-		if ( Reader::same( $title, $read['title'] ) ) {
+		$found = $is_desc ? $read['description'] : $read['title'];
+		if ( Reader::same( $title, $found ) ) {
 			Tests::transition(
 				$id,
 				array( Tests::UNCONFIRMED ),
@@ -397,7 +421,7 @@ final class Starter {
 			);
 			return;
 		}
-		Tests::transition( $id, array( Tests::UNCONFIRMED ), array( 'found_title' => mb_substr( $read['title'], 0, self::MAX_STORED ) ) );
+		Tests::transition( $id, array( Tests::UNCONFIRMED ), array( 'found_title' => mb_substr( $found, 0, self::MAX_STORED ) ) );
 	}
 
 	/**

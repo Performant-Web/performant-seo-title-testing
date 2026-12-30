@@ -67,6 +67,11 @@ final class Rest {
 			'type'     => 'string',
 			'required' => true,
 		);
+		$kind  = array(
+			'type'    => 'string',
+			'enum'    => array( 'title', 'description' ),
+			'default' => 'title',
+		);
 		$days  = array(
 			'type'    => 'integer',
 			'enum'    => array( 14, 28 ),
@@ -93,6 +98,7 @@ final class Rest {
 					'page'  => $page,
 					'title' => $title,
 					'days'  => $days,
+					'kind'  => $kind,
 				),
 			)
 		);
@@ -402,7 +408,7 @@ final class Rest {
 	 */
 	public static function start( WP_REST_Request $request ) {
 		$result = Lifecycle::ensure()
-			? Starter::start( (string) $request['page'], (string) $request['title'], (int) $request['days'] )
+			? Starter::start( (string) $request['page'], (string) $request['title'], (int) $request['days'], (string) $request['kind'] )
 			: self::no_table();
 		return self::answer( $result, 201 );
 	}

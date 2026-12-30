@@ -478,4 +478,79 @@ class StarterTest extends WP_UnitTestCase {
 		$this->assertSame( $term->term_id, $preview['post_id'] );
 		$this->assertSame( 'post', Starter::preview( (string) self::factory()->post->create() )['object_type'] );
 	}
+
+	private function description_page( string $current ): int {
+		$this->bodies = array_fill( 0, 4, $current ? '<title>T</title><meta name="description" content="' . $current . '">' : '<title>T</title>' );
+		return self::factory()->post->create();
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_description_test_starts_and_reads_the_old_text() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+		define( 'WPSEO_VERSION', '29.1' );
+		$id  = $this->description_page( 'Old text' );
+		$pre = Starter::preview( (string) $id );
+		$this->assertSame( 'Old text', $pre['original_description'] );
+		$row = Starter::start( (string) $id, 'New text', 14, 'description' );
+		$this->assertIsArray( $row );
+		$this->assertSame( 'description', $row['kind'] );
+		$this->assertSame( 'Old text', $row['original_title'] );
+		$this->assertSame( 'New text', $row['test_title'] );
+		$this->assertSame( 'New text', get_post_meta( $id, Store::DESCRIPTION_KEY, true )['description'] );
+		$this->assertSame( '', (string) get_post_meta( $id, Store::META_KEY, true ) );
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_page_without_a_description_tag_starts_with_an_empty_original() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+		define( 'WPSEO_VERSION', '29.1' );
+		$id  = $this->description_page( '' );
+		$row = Starter::start( (string) $id, 'New text', 14, 'description' );
+		$this->assertIsArray( $row );
+		$this->assertSame( '', $row['original_title'] );
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_one_open_test_across_kinds_and_same_text_and_term_refusals() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+		define( 'WPSEO_VERSION', '29.1' );
+		$id = $this->description_page( 'Old text' );
+		$this->assertSame( 'perftitle_same_title', $this->code( Starter::start( (string) $id, 'Old text', 14, 'description' ) ) );
+		$this->assertSame( 'The test description is the same as the current one', Starter::start( (string) $id, 'Old text', 14, 'description' )->get_error_message() );
+		$term = self::factory()->term->create_and_get( array( 'taxonomy' => 'category' ) );
+		$this->assertSame( 'perftitle_bad_page', $this->code( Starter::start( get_term_link( $term ), 'New text', 14, 'description' ) ) );
+		$this->assertIsArray( Starter::start( (string) $id, 'New text', 14, 'description' ) );
+		$other = self::factory()->post->create();
+		$this->assertSame( 'perftitle_test_open', $this->code( Starter::start( (string) $other, 'Title', 14 ) ) );
+		$this->assertSame( 'perftitle_test_open', $this->code( Starter::start( (string) $other, 'Text', 14, 'description' ) ) );
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_title_test_open_blocks_a_description_test() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+		define( 'WPSEO_VERSION', '29.1' );
+		$id = $this->description_page( 'Old text' );
+		$this->assertIsArray( Starter::start( (string) $id, 'New Title', 14 ) );
+		$this->assertSame( 'perftitle_test_open', $this->code( Starter::start( (string) $id, 'New text', 14, 'description' ) ) );
+	}
 }
