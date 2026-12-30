@@ -255,9 +255,66 @@ class RestTest extends WP_UnitTestCase {
 	}
 
 	private function settings( $value ) {
+		return $this->post_settings( array( 'keep_data' => $value ) );
+	}
+
+	private function post_settings( array $params ) {
 		$request = new WP_REST_Request( 'POST', '/performant-title/v1/settings' );
-		$request->set_body_params( array( 'keep_data' => $value ) );
+		$request->set_body_params( $params );
 		return rest_do_request( $request );
+	}
+
+	private function both( bool $keep, bool $email ): array {
+		return array(
+			'keep_data'      => $keep,
+			'email_finished' => $email,
+		);
+	}
+
+	private function autoload( string $option ) {
+		global $wpdb;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", $option ) ); // phpcs:ignore WordPress.DB
+	}
+
+	public function test_settings_stores_email_finished_alone_and_returns_both() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		delete_option( 'perftitle_email_finished' );
+		update_option( 'perftitle_keep_data', '1', false );
+		$response = $this->post_settings( array( 'email_finished' => true ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $this->both( true, true ), $response->get_data() );
+		$this->assertSame( '1', get_option( 'perftitle_email_finished' ) );
+		$this->assertSame( 'off', $this->autoload( 'perftitle_email_finished' ) );
+		$this->assertSame( '1', get_option( 'perftitle_keep_data' ) );
+		$this->assertSame( $this->both( true, false ), $this->post_settings( array( 'email_finished' => false ) )->get_data() );
+		$this->assertSame( '0', get_option( 'perftitle_email_finished' ) );
+		delete_option( 'perftitle_email_finished' );
+		delete_option( 'perftitle_keep_data' );
+	}
+
+	public function test_settings_stores_keep_data_alone_and_both_together() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		delete_option( 'perftitle_email_finished' );
+		delete_option( 'perftitle_keep_data' );
+		$this->assertSame( $this->both( true, false ), $this->settings( true )->get_data() );
+		$this->assertFalse( get_option( 'perftitle_email_finished' ) );
+		$both = $this->post_settings( $this->both( false, true ) );
+		$this->assertSame( $this->both( false, true ), $both->get_data() );
+		$this->assertSame( '0', get_option( 'perftitle_keep_data' ) );
+		$this->assertSame( '1', get_option( 'perftitle_email_finished' ) );
+		$this->assertSame( 'off', $this->autoload( 'perftitle_keep_data' ) );
+		$this->assertSame( 'off', $this->autoload( 'perftitle_email_finished' ) );
+		delete_option( 'perftitle_email_finished' );
+		delete_option( 'perftitle_keep_data' );
+	}
+
+	public function test_settings_with_neither_key_is_refused() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$response = $this->post_settings( array() );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perftitle_no_setting', $response->as_error()->get_error_code() );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( 403, $this->post_settings( array( 'email_finished' => true ) )->get_status() );
 	}
 
 	public function test_settings_stores_keep_data_without_autoload() {
@@ -265,11 +322,11 @@ class RestTest extends WP_UnitTestCase {
 		delete_option( 'perftitle_keep_data' );
 		$response = $this->settings( true );
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( array( 'keep_data' => true ), $response->get_data() );
+		$this->assertSame( $this->both( true, false ), $response->get_data() );
 		$this->assertSame( '1', get_option( 'perftitle_keep_data' ) );
 		global $wpdb;
 		$this->assertSame( 'off', $wpdb->get_var( "SELECT autoload FROM {$wpdb->options} WHERE option_name = 'perftitle_keep_data'" ) ); // phpcs:ignore WordPress.DB
-		$this->assertSame( array( 'keep_data' => false ), $this->settings( false )->get_data() );
+		$this->assertSame( $this->both( false, false ), $this->settings( false )->get_data() );
 		$this->assertSame( '0', get_option( 'perftitle_keep_data' ) );
 	}
 

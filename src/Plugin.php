@@ -39,6 +39,7 @@ final class Plugin {
 		Title\Override::register();
 		Core\Jobs::register_hooks();
 		Jobs\DailyJob::register();
+		Mail\Finished::register();
 		Rest::register();
 		Admin\Screen::register();
 		if ( is_admin() ) {

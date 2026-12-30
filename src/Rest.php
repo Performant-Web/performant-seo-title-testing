@@ -13,6 +13,7 @@ use Performant\SeoTitleTesting\Google\Credentials;
 use Performant\SeoTitleTesting\Google\Property;
 use Performant\SeoTitleTesting\Google\Token;
 use Performant\SeoTitleTesting\Jobs\DailyJob;
+use Performant\SeoTitleTesting\Mail\Finished;
 use Performant\SeoTitleTesting\Pages\Finder;
 use Performant\SeoTitleTesting\Tests\Starter;
 use WP_Error;
@@ -114,9 +115,13 @@ final class Rest {
 				'callback'            => array( self::class, 'settings' ),
 				'permission_callback' => array( self::class, 'allowed' ),
 				'args'                => array(
-					'keep_data' => array(
+					'keep_data'      => array(
 						'type'     => 'boolean',
-						'required' => true,
+						'required' => false,
+					),
+					'email_finished' => array(
+						'type'     => 'boolean',
+						'required' => false,
 					),
 				),
 			)
@@ -321,19 +326,44 @@ final class Rest {
 	}
 
 	/**
-	 * POST /settings: the Keep data switch, stored as '1' or '0', never autoloaded.
+	 * POST /settings: the Keep data and email switches, each stored as '1' or '0', never autoloaded.
 	 *
 	 * @param WP_REST_Request $request Request.
-	 * @return WP_REST_Response
+	 * @return WP_REST_Response|WP_Error
 	 */
 	public static function settings( WP_REST_Request $request ) {
-		$keep = (bool) $request['keep_data'];
-		if ( false === get_option( Lifecycle::KEEP_DATA_OPTION, false ) ) {
-			add_option( Lifecycle::KEEP_DATA_OPTION, $keep ? '1' : '0', '', false );
-		} else {
-			update_option( Lifecycle::KEEP_DATA_OPTION, $keep ? '1' : '0', false );
+		$options = array(
+			'keep_data'      => Lifecycle::KEEP_DATA_OPTION,
+			'email_finished' => Finished::OPTION,
+		);
+		$given   = array_filter( array_keys( $options ), array( $request, 'has_param' ) );
+		if ( array() === $given ) {
+			return new WP_Error( 'perftitle_no_setting', __( 'No setting was given.', 'performant-seo-title-testing' ), array( 'status' => 400 ) );
 		}
-		return new WP_REST_Response( array( 'keep_data' => $keep ), 200 );
+		foreach ( $given as $key ) {
+			self::store_switch( $options[ $key ], (bool) $request[ $key ] );
+		}
+		return new WP_REST_Response(
+			array(
+				'keep_data'      => '1' === get_option( Lifecycle::KEEP_DATA_OPTION, '0' ),
+				'email_finished' => Finished::enabled(),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Store a switch as '1' or '0', autoload off.
+	 *
+	 * @param string $option Option name.
+	 * @param bool   $on     Whether it is on.
+	 */
+	private static function store_switch( string $option, bool $on ): void {
+		if ( false === get_option( $option, false ) ) {
+			add_option( $option, $on ? '1' : '0', '', false );
+		} else {
+			update_option( $option, $on ? '1' : '0', false );
+		}
 	}
 
 	/**

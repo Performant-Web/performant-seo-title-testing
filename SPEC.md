@@ -514,7 +514,7 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 | `GET /google/properties` | repeats F1 step 4 (Retry) | 409 `perftitle_no_key`; 502 with the F1 message when Google fails |
 | `POST /google/property` (`siteUrl`) | lists the properties again and stores the owner's choice if it is among them | 400; 409 `perftitle_no_key`, `perftitle_connected` |
 | `DELETE /google/key` | Disconnect | — |
-| `POST /settings` (`keep_data`) | the Keep data box | — |
+| `POST /settings` (`keep_data`, v0.3: `email_finished`) | the Keep data box (v0.3: and the email tickbox) | 400 `perftitle_no_setting` (v0.3) |
 
 - **Hooks for developers** (public API, STANDARDS N7). Filters: `perftitle_capability`; `perftitle_max_tests`; `perftitle_position_tolerance` (default 1.0); `perftitle_openssl_available` (default: whether `openssl_sign` exists; false shows the Google tab's openssl message). Actions: `perftitle_title_changed( int $post_id, string $before, string $after, string $action )`, fired after every apply and restore, so a cache plugin's integration can purge the page; `perftitle_test_finished( int $test_id, array $test )`.
 - **Admin UI.** One submenu, Tools → SEO Title Testing (STANDARDS N2). Empty, loading and error states are in each flow of §8. No settings page (design-guidance 13). No dashboard widget, no admin-bar item, no notice outside the screen, nothing added to the post editor or the posts list.
@@ -549,6 +549,12 @@ Indexes: (`state`), (`post_id`), (`decision`), (`applied`), (`started_at`).
 | --- | --- | --- |
 | `src/Pages/Finder.php` | F10 | administrator |
 | `src/Admin/Chart.php` | F11 | administrator |
+
+**v0.3 additions to the design.** One component is added (25): `Mail\Finished` (§7's email when a test finishes: on `perftitle_test_finished`, when the option `perftitle_email_finished` is `'1'`, one plain-text `wp_mail` to `admin_email` with the verdict line and a link to the result; the outcome is recorded as an `email` event with `test_id`, `sent` and, when not sent, `reason` `no_address` or `wp_mail_failed`; no retry). The option is autoload off and absent means off; uninstall deletes it with the other `perftitle_` options. `Rest`'s `POST /settings` takes `keep_data` and `email_finished`, both optional booleans; neither is 400 `perftitle_no_setting`; it answers 200 with both current values.
+
+| Component (path), v0.3 | Flows (§8) | Roles |
+| --- | --- | --- |
+| `src/Mail/Finished.php` | §7 (email when a test finishes) | none (runs in the daily check) |
 
 ## 10. Performance budget
 
