@@ -381,4 +381,103 @@ class TestsTest extends WP_UnitTestCase {
 		$this->assertSame( Tests::RESTORED, $row['decision'] );
 		$this->assertSame( 0, (int) $row['applied'] );
 	}
+
+	public function test_lookups_keep_a_term_and_a_post_with_the_same_id_apart() {
+		$post  = $this->make( array( 'post_id' => 7 ) );
+		$term  = $this->make(
+			array(
+				'post_id'     => 7,
+				'object_type' => 'term',
+				'applied'     => 1,
+			)
+		);
+		$term2 = $this->make(
+			array(
+				'post_id'     => 7,
+				'object_type' => 'term',
+				'applied'     => 1,
+			)
+		);
+		$this->assertSame( array( $post ), array_map( 'intval', array_column( Tests::for_post( 7 ), 'id' ) ) );
+		$this->assertSame( array( $term, $term2 ), array_map( 'intval', array_column( Tests::for_object( 'term', 7 ), 'id' ) ) );
+		$this->assertSame( $term2, (int) Tests::applied_for_object( 'term', 7 )['id'] );
+		$this->assertNull( Tests::applied_for_post( 7 ) );
+	}
+
+	public function test_delete_term_stops_its_test_and_leaves_a_post_with_the_same_id() {
+		update_option( 'perftitle_events', array(), false );
+		$term_id = self::factory()->term->create( array( 'taxonomy' => 'category' ) );
+		$run     = $this->make(
+			array(
+				'post_id'     => $term_id,
+				'object_type' => 'term',
+				'state'       => Tests::WAITING,
+				'applied'     => 1,
+			)
+		);
+		$post    = $this->make(
+			array(
+				'post_id' => $term_id,
+				'state'   => Tests::MEASURING,
+				'applied' => 1,
+			)
+		);
+		Store::set_term( $term_id, 'New' );
+		$this->assertSame( 1, (int) get_option( 'perftitle_applied' ) );
+		wp_delete_term( $term_id, 'category' );
+		$row = Tests::get( $run );
+		$this->assertSame( Tests::STOPPED, $row['state'] );
+		$this->assertSame( Tests::STOP_PAGE_GONE, $row['stop_reason'] );
+		$this->assertSame( 0, (int) $row['applied'] );
+		$this->assertSame( Tests::RESTORED, $row['decision'] );
+		$this->assertSame( '', get_term_meta( $term_id, Store::META_KEY, true ) );
+		$this->assertSame( 0, (int) get_option( 'perftitle_applied' ) );
+		$this->assertSame( 1, $this->entries( 'stopped' ) );
+		$this->assertSame( Tests::MEASURING, Tests::get( $post )['state'] );
+	}
+
+	public function test_keep_and_restore_of_a_term_row() {
+		update_option( 'perftitle_events', array(), false );
+		$term_id = self::factory()->term->create( array( 'taxonomy' => 'category' ) );
+		Store::set_term( $term_id, 'New' );
+		$id = $this->make(
+			array(
+				'post_id'     => $term_id,
+				'object_type' => 'term',
+				'state'       => Tests::FINISHED,
+				'applied'     => 1,
+			)
+		);
+		Tests::keep( $id );
+		$kept = array_filter(
+			(array) get_option( 'perftitle_events', array() ),
+			static fn( $e ) => 'kept' === ( $e['action'] ?? $e['data']['action'] ?? '' )
+		);
+		$this->assertCount( 1, $kept );
+		$this->assertSame( 'term', array_values( $kept )[0]['object_type'] ?? array_values( $kept )[0]['data']['object_type'] ?? '' );
+		Tests::restore( $id );
+		$this->assertSame( '', get_term_meta( $term_id, Store::META_KEY, true ) );
+
+		$prior = $this->make(
+			array(
+				'post_id'     => $term_id,
+				'object_type' => 'term',
+				'state'       => Tests::FINISHED,
+				'decision'    => Tests::KEPT,
+				'test_title'  => 'Earlier',
+			)
+		);
+		$next  = $this->make(
+			array(
+				'post_id'       => $term_id,
+				'object_type'   => 'term',
+				'state'         => Tests::FINISHED,
+				'applied'       => 1,
+				'prior_test_id' => $prior,
+			)
+		);
+		Tests::restore( $next );
+		$meta = get_term_meta( $term_id, Store::META_KEY, true );
+		$this->assertSame( 'Earlier', $meta['title'] );
+	}
 }

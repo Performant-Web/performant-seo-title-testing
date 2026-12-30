@@ -47,6 +47,7 @@ final class Tests {
 	 */
 	private const COLUMNS = array(
 		'post_id',
+		'object_type',
 		'url',
 		'original_title',
 		'test_title',
@@ -95,8 +96,9 @@ final class Tests {
 	public static function create( array $fields ): int {
 		global $wpdb;
 		$defaults = array(
-			'state'      => self::UNCONFIRMED,
-			'started_at' => Periods::now()->format( 'Y-m-d H:i:s' ),
+			'object_type' => 'post',
+			'state'       => self::UNCONFIRMED,
+			'started_at'  => Periods::now()->format( 'Y-m-d H:i:s' ),
 		);
 		$fields   = self::clean( $fields ) + $defaults;
 
@@ -206,7 +208,18 @@ final class Tests {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public static function for_post( int $post_id ): array {
-		return self::rows( 'for_post', array( $post_id ) );
+		return self::for_object( 'post', $post_id );
+	}
+
+	/**
+	 * The tests of a post or a term archive, oldest first.
+	 *
+	 * @param string $object_type post or term.
+	 * @param int    $id          Post ID, or term ID for a term.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function for_object( string $object_type, int $id ): array {
+		return self::rows( 'for_object', array( $id, $object_type ) );
 	}
 
 	/**
@@ -216,17 +229,29 @@ final class Tests {
 	 * @return array<string, mixed>|null
 	 */
 	public static function applied_for_post( int $post_id ): ?array {
-		return self::row( 'applied_for_post', array( $post_id ) );
+		return self::applied_for_object( 'post', $post_id );
+	}
+
+	/**
+	 * The test whose title the post or term has applied now (newest by id).
+	 *
+	 * @param string $object_type post or term.
+	 * @param int    $id          Post ID, or term ID for a term.
+	 * @return array<string, mixed>|null
+	 */
+	public static function applied_for_object( string $object_type, int $id ): ?array {
+		return self::row( 'applied_for_object', array( $id, $object_type ) );
 	}
 
 	/**
 	 * When the post's title last changed (UTC): the latest start of its tests, or decision time of the restored ones.
 	 *
-	 * @param int $post_id Post id.
+	 * @param int    $post_id     Post id, or term id for a term.
+	 * @param string $object_type post or term.
 	 */
-	public static function last_title_change( int $post_id ): ?string {
+	public static function last_title_change( int $post_id, string $object_type = 'post' ): ?string {
 		$latest = null;
-		foreach ( self::for_post( $post_id ) as $row ) {
+		foreach ( self::for_object( $object_type, $post_id ) as $row ) {
 			$times = array( $row['started_at'] );
 			if ( self::RESTORED === $row['decision'] ) {
 				$times[] = $row['decided_at'];
@@ -326,7 +351,7 @@ final class Tests {
 				'decided_at' => self::now(),
 			)
 		);
-		Store::log( $id, (int) $row['post_id'], 'kept', (string) $row['test_title'], (string) $row['test_title'] );
+		Store::log( $id, (int) $row['post_id'], 'kept', (string) $row['test_title'], (string) $row['test_title'], '', self::type_of( $row ) );
 		return self::get( $id ) ?? $row;
 	}
 
@@ -367,13 +392,14 @@ final class Tests {
 		);
 		$post_id = (int) $row['post_id'];
 		$prior   = $row['prior_test_id'] ? self::get( (int) $row['prior_test_id'] ) : null;
+		$type    = self::type_of( $row );
 		if ( $prior ) {
-			Store::set( $post_id, (string) $prior['test_title'] );
+			self::write_title( $type, $post_id, (string) $prior['test_title'] );
 			self::update( (int) $prior['id'], array( 'applied' => 1 ) );
 		} else {
-			Store::set( $post_id, null );
+			self::write_title( $type, $post_id, null );
 		}
-		Store::log( $id, $post_id, 'restored', (string) $row['test_title'], $prior ? (string) $prior['test_title'] : (string) $row['original_title'] );
+		Store::log( $id, $post_id, 'restored', (string) $row['test_title'], $prior ? (string) $prior['test_title'] : (string) $row['original_title'], '', $type );
 		return self::get( $id ) ?? $row;
 	}
 
@@ -383,10 +409,29 @@ final class Tests {
 	 * @param int $post_id Post id.
 	 */
 	public static function on_deleted_post( $post_id ): void {
+		self::stop_for_gone_object( 'post', (int) $post_id );
+	}
+
+	/**
+	 * The `delete_term` hook: the archive is gone, so its tests stop and nothing applies (F12).
+	 *
+	 * @param int $term_id Term id.
+	 */
+	public static function on_delete_term( $term_id ): void {
+		self::stop_for_gone_object( 'term', (int) $term_id );
+	}
+
+	/**
+	 * Stop and restore every test of a post or term that no longer exists.
+	 *
+	 * @param string $object_type post or term.
+	 * @param int    $post_id     Post id, or term id.
+	 */
+	private static function stop_for_gone_object( string $object_type, int $post_id ): void {
 		$now     = self::now();
 		$applied = null;
 		$halted  = false;
-		foreach ( self::for_post( (int) $post_id ) as $row ) {
+		foreach ( self::for_object( $object_type, $post_id ) as $row ) {
 			$running = in_array( $row['state'], array( self::UNCONFIRMED, self::WAITING, self::MEASURING ), true );
 			if ( (int) $row['applied'] ) {
 				$applied = array( $row, $running );
@@ -411,12 +456,39 @@ final class Tests {
 			}
 			self::update( (int) $row['id'], $fields );
 		}
+		if ( 'term' === $object_type ) {
+			Store::set_term( $post_id, null );
+		}
 		Store::recount();
 		if ( $halted ) {
 			DailyJob::halt();
 		}
 		if ( $applied ) {
-			Store::log( (int) $applied[0]['id'], (int) $post_id, $applied[1] ? 'stopped' : 'restored', (string) $applied[0]['test_title'], '', $applied[1] ? self::STOP_PAGE_GONE : '' );
+			Store::log( (int) $applied[0]['id'], $post_id, $applied[1] ? 'stopped' : 'restored', (string) $applied[0]['test_title'], '', $applied[1] ? self::STOP_PAGE_GONE : '', $object_type );
+		}
+	}
+
+	/**
+	 * A row's object type; rows from before the column are posts.
+	 *
+	 * @param array<string, mixed> $row A test row.
+	 */
+	private static function type_of( array $row ): string {
+		return 'term' === ( $row['object_type'] ?? 'post' ) ? 'term' : 'post';
+	}
+
+	/**
+	 * Write or remove the applied title of a post or term.
+	 *
+	 * @param string      $object_type post or term.
+	 * @param int         $id          Post or term id.
+	 * @param string|null $title       Title, or null to remove.
+	 */
+	private static function write_title( string $object_type, int $id, ?string $title ): void {
+		if ( 'term' === $object_type ) {
+			Store::set_term( $id, $title );
+		} else {
+			Store::set( $id, $title );
 		}
 	}
 
@@ -670,11 +742,11 @@ final class Tests {
 			case 'open':
 				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE decision = '' OR FIND_IN_SET( state, %s ) ORDER BY id DESC LIMIT 20", Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				break;
-			case 'for_post':
-				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE post_id = %d ORDER BY id ASC', Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			case 'for_object':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE post_id = %d AND object_type = %s ORDER BY id ASC', Lifecycle::table(), $params[0], $params[1] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				break;
-			case 'applied_for_post':
-				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE post_id = %d AND applied = 1 ORDER BY id DESC LIMIT 1', Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			case 'applied_for_object':
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE post_id = %d AND object_type = %s AND applied = 1 ORDER BY id DESC LIMIT 1', Lifecycle::table(), $params[0], $params[1] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				break;
 			case 'restored':
 				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE decision = 'restored' AND decided_at IS NOT NULL ORDER BY id ASC LIMIT %d", Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
