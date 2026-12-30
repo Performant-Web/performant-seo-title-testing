@@ -138,6 +138,63 @@ class StoreTest extends WP_UnitTestCase {
 		$this->assertSame( 77, $entry['data']['post_id'] );
 	}
 
+	public function test_set_description_writes_and_deletes_the_description_meta() {
+		$id = self::factory()->post->create();
+		get_post( $id );
+
+		Store::set_description( $id, 'A \\ short "summary"' );
+
+		$this->assertSame(
+			array(
+				'post_id'     => $id,
+				'description' => 'A \\ short "summary"',
+			),
+			get_post_meta( $id, '_perftitle_description', true )
+		);
+		$this->assertSame( '', get_post_meta( $id, '_perftitle_title', true ) );
+		$this->assertSame( 1, (int) get_option( 'perftitle_applied' ) );
+		$this->assertFalse( wp_cache_get( $id, 'posts' ) );
+
+		Store::set_description( $id, null );
+		$this->assertSame( '', get_post_meta( $id, '_perftitle_description', true ) );
+		$this->assertSame( 0, (int) get_option( 'perftitle_applied' ) );
+	}
+
+	public function test_the_count_covers_title_meta_description_meta_and_term_meta() {
+		$one  = self::factory()->post->create();
+		$two  = self::factory()->post->create();
+		$term = self::factory()->term->create();
+
+		Store::set( $one, 'Title' );
+		Store::set_description( $two, 'Description' );
+		Store::set_term( $term, 'Archive' );
+
+		$this->assertSame( 3, (int) get_option( 'perftitle_applied' ) );
+		$this->assertSame( 3, Store::recount() );
+	}
+
+	public function test_log_for_a_description_records_kind_and_fires_no_action() {
+		$fired = 0;
+		add_action(
+			'perftitle_title_changed',
+			static function () use ( &$fired ) {
+				++$fired;
+			}
+		);
+
+		Store::log( 6, 42, 'applied', 'Old text', 'New text', '', 'post', 'description' );
+		Store::log( 6, 42, 'restored', 'New text', 'Old text', '', 'post', 'description' );
+
+		$this->assertSame( 0, $fired );
+		$entry = Events::last( 1 )[0];
+		$this->assertSame( 'description', $entry['data']['kind'] );
+		$this->assertArrayNotHasKey( 'object_type', $entry['data'] );
+
+		Store::log( 6, 42, 'applied', 'Old', 'New' );
+		$this->assertArrayNotHasKey( 'kind', Events::last( 1 )[0]['data'] );
+		$this->assertSame( 1, $fired );
+	}
+
 	public function test_other_plugins_data_is_untouched() {
 		global $wpdb;
 		$id = self::factory()->post->create();
@@ -155,6 +212,8 @@ class StoreTest extends WP_UnitTestCase {
 		$before   = $snapshot();
 		Store::set( $id, 'New Title' );
 		Store::set( $id, null );
+		Store::set_description( $id, 'New description' );
+		Store::set_description( $id, null );
 		$this->assertSame( $before, $snapshot() );
 	}
 }

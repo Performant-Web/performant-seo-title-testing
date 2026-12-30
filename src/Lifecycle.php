@@ -25,7 +25,10 @@ final class Lifecycle {
 	public const CLEANED_OPTION     = 'perftitle_cleaned';
 	public const DEACTIVATED_OPTION = 'perftitle_deactivated_at';
 	private const TABLE_NAME_SUFFIX = 'perftitle_tests';
-	private const V03_COLUMNS       = array( 'object_type' => "ADD COLUMN object_type VARCHAR(8) NOT NULL DEFAULT 'post' AFTER post_id" );
+	private const V03_COLUMNS       = array(
+		'object_type' => "ADD COLUMN object_type VARCHAR(8) NOT NULL DEFAULT 'post' AFTER post_id",
+		'kind'        => "ADD COLUMN kind VARCHAR(12) NOT NULL DEFAULT 'title' AFTER object_type",
+	);
 	private const KEPT_OPTIONS      = array( Store::APPLIED_OPTION, self::VERSION_OPTION, 'perftitle_events' );
 
 	/**
@@ -253,7 +256,7 @@ final class Lifecycle {
 
 	/**
 	 * Remove this site's data. The Google key, its token and the schedule go always; with "Keep data"
-	 * the table, the post and term meta and the options in KEPT_OPTIONS stay (SPEC §9, §14; Must never 8).
+	 * the table, the post and term meta (titles and descriptions) and the options in KEPT_OPTIONS stay (SPEC §9, §14; Must never 8).
 	 */
 	public static function uninstall_site(): void {
 		global $wpdb;
@@ -273,6 +276,7 @@ final class Lifecycle {
 			Tests::forget();
 			$wpdb->suppress_errors( $quiet );
 			delete_post_meta_by_key( Store::META_KEY );
+			delete_post_meta_by_key( Store::DESCRIPTION_KEY );
 			delete_metadata( 'term', 0, Store::META_KEY, '', true );
 		}
 		$kept = $keep ? self::KEPT_OPTIONS : array();
@@ -409,6 +413,7 @@ final class Lifecycle {
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   post_id BIGINT UNSIGNED NOT NULL,
   object_type VARCHAR(8) NOT NULL DEFAULT 'post',
+  kind VARCHAR(12) NOT NULL DEFAULT 'title',
   url TEXT NOT NULL,
   original_title TEXT NOT NULL,
   test_title VARCHAR(255) NOT NULL,

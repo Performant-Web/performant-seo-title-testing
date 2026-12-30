@@ -40,8 +40,9 @@ class LifecycleTest extends WP_UnitTestCase {
 		Lifecycle::activate( false );
 
 		$columns = $wpdb->get_col( 'SHOW COLUMNS FROM `' . Lifecycle::table() . '`' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
-		$this->assertCount( 40, $columns );
+		$this->assertCount( 41, $columns );
 		$this->assertContains( 'object_type', $columns );
+		$this->assertContains( 'kind', $columns );
 		$this->assertContains( 'fail_count', $columns );
 
 		$indexes = array_unique( $wpdb->get_col( 'SHOW INDEX FROM `' . Lifecycle::table() . '`', 2 ) ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
@@ -62,12 +63,16 @@ class LifecycleTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Turn the table into the v0.2 one (no object_type) holding three rows, at version 1.
+	 * Turn the table into the v0.2 one (no object_type, no kind) holding three rows, at version 1.
+	 *
+	 * @param string[] $drop The v0.3 columns to drop.
 	 */
-	private function make_v02_table(): void {
+	private function make_v02_table( array $drop = array( 'object_type', 'kind' ) ): void {
 		global $wpdb;
 		Lifecycle::activate( false );
-		$wpdb->query( 'ALTER TABLE `' . Lifecycle::table() . '` DROP COLUMN object_type' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		foreach ( $drop as $column ) {
+			$wpdb->query( 'ALTER TABLE `' . Lifecycle::table() . '` DROP COLUMN ' . $column ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		}
 		foreach ( array( 1, 2, 3 ) as $post_id ) {
 			$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				Lifecycle::table(),
@@ -105,13 +110,15 @@ class LifecycleTest extends WP_UnitTestCase {
 		return $count;
 	}
 
-	public function test_a_v02_table_gains_object_type_once_and_its_rows_read_post() {
+	public function test_a_v02_table_gains_object_type_and_kind_once_and_its_rows_read_post_and_title() {
 		global $wpdb;
 		$this->make_v02_table();
 
-		$this->assertSame( 1, $this->alters( array( Lifecycle::class, 'migrate' ) ) );
+		$this->assertSame( 2, $this->alters( array( Lifecycle::class, 'migrate' ) ) );
 		$types = $wpdb->get_col( 'SELECT object_type FROM `' . Lifecycle::table() . '` ORDER BY id' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 		$this->assertSame( array( 'post', 'post', 'post' ), $types );
+		$kinds = $wpdb->get_col( 'SELECT kind FROM `' . Lifecycle::table() . '` ORDER BY id' ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		$this->assertSame( array( 'title', 'title', 'title' ), $kinds );
 		$this->assertSame( '2', (string) get_option( Lifecycle::VERSION_OPTION ) );
 
 		$before = $wpdb->get_results( 'SELECT * FROM `' . Lifecycle::table() . '` ORDER BY id', ARRAY_A ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
@@ -120,11 +127,34 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( '2', (string) get_option( Lifecycle::VERSION_OPTION ) );
 	}
 
+	public function test_a_table_with_object_type_at_version_one_gains_only_kind() {
+		global $wpdb;
+		$this->make_v02_table( array( 'kind' ) );
+
+		$alters = array();
+		$watch  = static function ( $query ) use ( &$alters ) {
+			if ( preg_match( '/^\s*ALTER\s+TABLE/i', $query ) ) {
+				$alters[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $watch );
+		Lifecycle::migrate();
+		remove_filter( 'query', $watch );
+
+		$this->assertCount( 1, $alters );
+		$this->assertStringContainsString( 'ADD COLUMN kind', $alters[0] );
+		$this->assertSame( array( 'title', 'title', 'title' ), $wpdb->get_col( 'SELECT kind FROM `' . Lifecycle::table() . '` ORDER BY id' ) ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		$this->assertSame( '2', (string) get_option( Lifecycle::VERSION_OPTION ) );
+		$this->assertSame( 0, $this->alters( array( Lifecycle::class, 'migrate' ) ) );
+	}
+
 	public function test_a_fresh_install_has_object_type_and_step_two_adds_nothing() {
 		global $wpdb;
 		$this->assertSame( 0, $this->alters( array( Lifecycle::class, 'ensure' ) ) );
 		$this->assertSame( '2', (string) get_option( Lifecycle::VERSION_OPTION ) );
 		$this->assertSame( 'object_type', $wpdb->get_var( 'SHOW COLUMNS FROM `' . Lifecycle::table() . "` LIKE 'object_type'" ) ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
+		$this->assertSame( 'kind', $wpdb->get_var( 'SHOW COLUMNS FROM `' . Lifecycle::table() . "` LIKE 'kind'" ) ); // phpcs:ignore WordPress.DB, WordPress.DB.PreparedSQL.NotPrepared
 	}
 
 	public function test_a_failed_alter_keeps_version_one_and_records_table_error() {
