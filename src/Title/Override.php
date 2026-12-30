@@ -32,6 +32,49 @@ final class Override {
 		// their own filter, so these two take plain text.
 		add_filter( 'wpseo_title', array( self::class, 'plain' ), self::PRIORITY );
 		add_filter( 'rank_math/frontend/title', array( self::class, 'plain' ), self::PRIORITY );
+		if ( self::description_supported() ) {
+			add_filter( 'wpseo_metadesc', array( self::class, 'description' ), self::PRIORITY );
+			add_filter( 'rank_math/frontend/description', array( self::class, 'description' ), self::PRIORITY );
+		}
+	}
+
+	/**
+	 * Whether Yoast SEO or Rank Math is active: only then does a page print a description we can replace (SPEC §9).
+	 */
+	public static function description_supported(): bool {
+		return defined( 'WPSEO_VERSION' ) || defined( 'RANK_MATH_VERSION' );
+	}
+
+	/**
+	 * Callback for `wpseo_metadesc` and `rank_math/frontend/description`: plain text, the plugin escapes it
+	 * afterwards (SPEC §15.9). Reads nothing about who is asking.
+	 *
+	 * @param mixed $text The description so far.
+	 * @return mixed
+	 */
+	public static function description( $text ) {
+		if ( ! is_singular() && ! self::is_posts_page() ) {
+			return $text;
+		}
+		$applied = self::applied_description( (int) get_queried_object_id() );
+		return '' === $applied ? $text : $applied;
+	}
+
+	/**
+	 * The applied description of a post, or '' when it has none. A value copied from another post is ignored.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function applied_description( int $post_id ): string {
+		if ( $post_id < 1 ) {
+			return '';
+		}
+		$value = get_post_meta( $post_id, Store::DESCRIPTION_KEY, true );
+		if ( ! is_array( $value ) || (int) ( $value['post_id'] ?? 0 ) !== $post_id ) {
+			return '';
+		}
+		$text = $value['description'] ?? '';
+		return is_string( $text ) ? $text : '';
 	}
 
 	/**
