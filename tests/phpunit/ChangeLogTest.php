@@ -169,4 +169,18 @@ class ChangeLogTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'data-colname="User"', $html );
 		$this->assertStringNotContainsString( '>User<', $html );
 	}
+
+	public function test_description_entries_name_the_kind() {
+		$post = self::factory()->post->create( array( 'post_title' => 'Headline here' ) );
+		Store::log( 8, $post, 'applied', 'Old text', 'New text', '', 'post', 'description' );
+		Store::log( 8, $post, 'restored', 'New text', 'Old text', '', 'post', 'description' );
+		Store::log( 9, $post, 'applied', 'Old one', 'New one' );
+
+		$html = $this->render();
+
+		$this->assertStringContainsString( '>Description applied<', $html );
+		$this->assertStringContainsString( '>Description removed<', $html );
+		$this->assertStringContainsString( '>Applied<', $html );
+		$this->assertStringNotContainsString( '>Restored<', $html );
+	}
 }

@@ -241,9 +241,15 @@ final class Verdict {
 	}
 
 	/**
-	 * The limits paragraph, shown with every result.
+	 * The limits paragraph, shown with every result; a description test's adds one sentence (F13).
+	 *
+	 * @param string $kind title or description.
 	 */
-	public static function limits(): string {
-		return __( 'This compares two stretches of time, not two groups of searchers. Other things changed between them too: what people searched for, competitors\' results, Google\'s own updates. The comparison with the rest of the site allows for changes that touched the whole site, not ones that touched only this page. The range covers counting noise alone, so the real uncertainty is wider. Google chooses the title it shows in results and may have shown another; Search Console does not report which title was shown.', 'performant-seo-title-testing' );
+	public static function limits( string $kind = 'title' ): string {
+		$text = __( 'This compares two stretches of time, not two groups of searchers. Other things changed between them too: what people searched for, competitors\' results, Google\'s own updates. The comparison with the rest of the site allows for changes that touched the whole site, not ones that touched only this page. The range covers counting noise alone, so the real uncertainty is wider. Google chooses the title it shows in results and may have shown another; Search Console does not report which title was shown.', 'performant-seo-title-testing' );
+		if ( 'description' !== $kind ) {
+			return $text;
+		}
+		return $text . ' ' . __( 'Google often shows text of its own choosing instead of the meta description, so this change may not have been shown to searchers at all.', 'performant-seo-title-testing' );
 	}
 }

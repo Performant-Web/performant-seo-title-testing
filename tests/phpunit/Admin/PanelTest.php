@@ -340,4 +340,56 @@ class PanelTest extends WP_UnitTestCase {
 			$this->assertStringNotContainsString( $text, $html, $state );
 		}
 	}
+
+	public function test_finished_description_panel_has_the_description_sentence() {
+		$html = $this->panel(
+			array(
+				'kind'       => 'description',
+				'state'      => 'finished',
+				'test_start' => '2026-03-06',
+				'test_end'   => '2026-03-19',
+			) + self::NUMBERS + Verdict::compute( self::NUMBERS )
+		);
+		$this->assertStringContainsString( esc_html( Verdict::limits( 'description' ) ), $html );
+		$this->assertStringContainsString( 'Original description', $html );
+		$this->assertDoesNotMatchRegularExpression( StringsTest::WORDS, wp_strip_all_tags( $html ) );
+		$title = $this->finished_panel( self::NUMBERS );
+		$this->assertStringNotContainsString( 'meta description', $title );
+		$this->assertStringContainsString( 'Original title', $title );
+	}
+
+	public function test_unconfirmed_description_reads_description_not_showing_yet() {
+		$html = $this->panel(
+			array(
+				'kind'  => 'description',
+				'state' => 'unconfirmed',
+			)
+		);
+		$this->assertStringContainsString( 'Description not showing yet', $html );
+		$this->assertStringNotContainsString( 'Title not showing yet', $html );
+		$this->assertStringContainsString( 'Title not showing yet', $this->panel( array( 'state' => 'unconfirmed' ) ) );
+	}
+
+	public function test_kept_description_shows_copy_and_the_description_note() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$post = self::factory()->post->create();
+		$kept = array(
+			'post_id'  => $post,
+			'state'    => 'finished',
+			'decision' => 'kept',
+			'applied'  => 1,
+		);
+		$html = $this->panel(
+			$kept + array(
+				'kind'       => 'description',
+				'test_title' => 'New text',
+			)
+		);
+		$this->assertStringContainsString( 'data-perftitle-copy="New text"', $html );
+		$this->assertStringContainsString( 'This description is shown while the plugin is active. To make it permanent, copy it into your SEO plugin&#039;s meta description field for this page, then press Stop applying this description.', $html );
+		$this->assertStringContainsString( '>Stop applying this description<', $html );
+		$title = $this->panel( $kept );
+		$this->assertStringContainsString( 'This title is shown while the plugin is active.', $title );
+		$this->assertStringContainsString( '>Stop applying this title<', $title );
+	}
 }

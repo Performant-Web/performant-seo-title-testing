@@ -143,4 +143,27 @@ class StatusTest extends WP_UnitTestCase {
 		$header = $this->check( 'green', 'running' );
 		$this->assertSame( 'Test running on https://example.org/a/: Waiting for Google to re-read the page', $header['text'] );
 	}
+
+	public function test_diagnostics_say_no_plugin_enables_description_tests() {
+		if ( defined( 'WPSEO_VERSION' ) || defined( 'RANK_MATH_VERSION' ) ) {
+			$this->markTestSkipped( 'An SEO plugin is active in this image.' );
+		}
+		$this->assertSame( 'none', Status::diagnostics()['Description tests'] );
+		$this->assertStringContainsString( "Rank Math: no\nDescription tests: none\n", Status::diagnostics_text() );
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_diagnostics_name_yoast_for_description_tests() {
+		if ( ! defined( 'WPSEO_VERSION' ) ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+			define( 'WPSEO_VERSION', '29.1' );
+		}
+		$expected = defined( 'RANK_MATH_VERSION' ) ? 'Yoast SEO and Rank Math' : 'Yoast SEO';
+		$this->assertSame( $expected, Status::diagnostics()['Description tests'] );
+	}
 }

@@ -105,6 +105,7 @@ final class ChangeLog extends WP_List_Table {
 			'test_id' => $test_id,
 			'post_id' => $post_id,
 			'is_term' => $is_term,
+			'noun'    => Labels::noun( $data ),
 			'action'  => (string) ( $data['action'] ?? '' ),
 			'reason'  => (string) ( $data['reason'] ?? '' ),
 			'before'  => (string) ( $data['before'] ?? '' ),
@@ -175,6 +176,9 @@ final class ChangeLog extends WP_List_Table {
 	 * @param array<string, mixed> $item A row.
 	 */
 	protected function column_change( $item ): string {
+		if ( 'description' === $item['noun'] ) {
+			return $this->description_change( $item );
+		}
 		switch ( $item['action'] ) {
 			case 'applied':
 				return esc_html__( 'Applied', 'performant-seo-title-testing' );
@@ -184,6 +188,26 @@ final class ChangeLog extends WP_List_Table {
 				return esc_html__( 'Kept', 'performant-seo-title-testing' );
 			case 'stopped':
 				$label = Labels::stop_reason( $item['reason'], $item['time'] );
+				return esc_html( '' === $label ? __( 'Stopped', 'performant-seo-title-testing' ) : $label );
+		}
+		return esc_html( (string) $item['action'] );
+	}
+
+	/**
+	 * A description entry's change (F13 item 8): its stop label names the description too.
+	 *
+	 * @param array<string, mixed> $item A row.
+	 */
+	private function description_change( array $item ): string {
+		switch ( $item['action'] ) {
+			case 'applied':
+				return esc_html__( 'Description applied', 'performant-seo-title-testing' );
+			case 'restored':
+				return esc_html__( 'Description removed', 'performant-seo-title-testing' );
+			case 'kept':
+				return esc_html__( 'Description kept', 'performant-seo-title-testing' );
+			case 'stopped':
+				$label = Labels::stop_reason( $item['reason'], $item['time'], 'description' );
 				return esc_html( '' === $label ? __( 'Stopped', 'performant-seo-title-testing' ) : $label );
 		}
 		return esc_html( (string) $item['action'] );

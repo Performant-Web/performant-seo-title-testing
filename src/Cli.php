@@ -18,7 +18,7 @@ use Performant\SeoTitleTesting\Jobs\DailyJob;
  */
 final class Cli {
 
-	private const LIST_COLUMNS = array( 'id', 'url', 'state', 'stop_reason', 'verdict', 'decision', 'applied', 'test_title', 'started_at' );
+	private const LIST_COLUMNS = array( 'id', 'kind', 'url', 'state', 'stop_reason', 'verdict', 'decision', 'applied', 'test_title', 'started_at' );
 	private const STATES       = array( Tests::UNCONFIRMED, Tests::WAITING, Tests::MEASURING, Tests::FINISHED, Tests::STOPPED );
 
 	/**
@@ -213,7 +213,7 @@ final class Cli {
 		foreach ( Tests::all( $state ) as $row ) {
 			$item = array();
 			foreach ( self::LIST_COLUMNS as $column ) {
-				$item[ $column ] = $row[ $column ] ?? '';
+				$item[ $column ] = $row[ $column ] ?? ( 'kind' === $column ? 'title' : '' );
 			}
 			$items[] = $item;
 		}
