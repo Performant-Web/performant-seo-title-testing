@@ -480,4 +480,40 @@ class TestsTest extends WP_UnitTestCase {
 		$meta = get_term_meta( $term_id, Store::META_KEY, true );
 		$this->assertSame( 'Earlier', $meta['title'] );
 	}
+
+	public function test_a_kept_title_and_a_kept_description_are_restored_independently() {
+		$post = self::factory()->post->create();
+		$base = array(
+			'post_id'    => $post,
+			'state'      => Tests::FINISHED,
+			'decision'   => Tests::KEPT,
+			'applied'    => 1,
+			'test_title' => 'T1',
+		);
+		$t1   = Tests::create( $base + array( 'kind' => 'title' ) );
+		$desc = array(
+			'kind'       => 'description',
+			'test_title' => 'D1',
+		);
+		$d1   = Tests::create( $desc + $base );
+		$this->assertSame( $t1, (int) Tests::applied_for_object( 'post', $post )['id'] );
+		$this->assertSame( $d1, (int) Tests::applied_for_object( 'post', $post, 'description' )['id'] );
+		Store::set( $post, 'T1' );
+		Store::set_description( $post, 'D1' );
+		$next = array(
+			'kind'          => 'description',
+			'test_title'    => 'D2',
+			'decision'      => '',
+			'prior_test_id' => $d1,
+		);
+		$d2   = Tests::create( $next + $base );
+		Tests::update( $d1, array( 'applied' => 0 ) );
+		Store::set_description( $post, 'D2' );
+		Tests::restore( $d2 );
+		$this->assertSame( 'D1', get_post_meta( $post, Store::DESCRIPTION_KEY, true )['description'] );
+		$this->assertSame( 'T1', get_post_meta( $post, Store::META_KEY, true )['title'] );
+		Tests::restore( $d1 );
+		$this->assertSame( '', (string) get_post_meta( $post, Store::DESCRIPTION_KEY, true ) );
+		$this->assertSame( 'T1', get_post_meta( $post, Store::META_KEY, true )['title'] );
+	}
 }

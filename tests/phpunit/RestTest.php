@@ -474,4 +474,48 @@ class RestTest extends WP_UnitTestCase {
 			remove_all_filters( 'pre_http_request', 20 );
 		}
 	}
+
+	private function call_kind( string $kind, string $page ) {
+		$request = new WP_REST_Request( 'POST', '/performant-title/v1/tests' );
+		$request->set_body_params(
+			array(
+				'page'  => $page,
+				'title' => 'New text',
+				'kind'  => $kind,
+			)
+		);
+		return rest_do_request( $request );
+	}
+
+	public function test_a_description_test_without_an_seo_plugin_is_refused_and_writes_nothing() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$id       = self::factory()->post->create();
+		$response = $this->call_kind( 'description', (string) $id );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perftitle_no_seo_plugin', $response->get_data()['code'] );
+		$this->assertSame( 'Meta description tests need Yoast SEO or Rank Math', $response->get_data()['message'] );
+		$this->assertNull( Tests::open() );
+		$this->assertSame( '', (string) get_post_meta( $id, '_perftitle_description', true ) );
+	}
+
+	public function test_another_kind_is_refused_by_the_schema() {
+		$response = $this->call_kind( 'other', (string) self::factory()->post->create() );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'rest_invalid_param', $response->get_data()['code'] );
+	}
+
+	public function test_no_kind_starts_a_title_test_and_preview_has_no_description_without_a_plugin() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$id      = self::factory()->post->create();
+		$preview = $this->call( '/tests/preview', (string) $id );
+		$this->assertArrayNotHasKey( 'original_description', $preview->get_data() );
+		$response = $this->call( '/tests', (string) $id, 'New', 14 );
+		$this->assertSame( 201, $response->get_status() );
+		$this->assertSame( 'title', $response->get_data()['kind'] );
+	}
+
+	public function test_a_subscriber_cannot_start_a_description_test() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( 403, $this->call_kind( 'description', '1' )->get_status() );
+	}
 }

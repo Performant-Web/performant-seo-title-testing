@@ -48,6 +48,7 @@ final class Tests {
 	private const COLUMNS = array(
 		'post_id',
 		'object_type',
+		'kind',
 		'url',
 		'original_title',
 		'test_title',
@@ -97,6 +98,7 @@ final class Tests {
 		global $wpdb;
 		$defaults = array(
 			'object_type' => 'post',
+			'kind'        => 'title',
 			'state'       => self::UNCONFIRMED,
 			'started_at'  => Periods::now()->format( 'Y-m-d H:i:s' ),
 		);
@@ -237,10 +239,11 @@ final class Tests {
 	 *
 	 * @param string $object_type post or term.
 	 * @param int    $id          Post ID, or term ID for a term.
+	 * @param string $kind        title or description: a kept title and a kept description are independent.
 	 * @return array<string, mixed>|null
 	 */
-	public static function applied_for_object( string $object_type, int $id ): ?array {
-		return self::row( 'applied_for_object', array( $id, $object_type ) );
+	public static function applied_for_object( string $object_type, int $id, string $kind = 'title' ): ?array {
+		return self::row( 'applied_for_object', array( $id, $object_type, $kind ) );
 	}
 
 	/**
@@ -250,7 +253,19 @@ final class Tests {
 	 * @param string $object_type post or term.
 	 */
 	public static function last_title_change( int $post_id, string $object_type = 'post' ): ?string {
+		return self::last_change( $post_id, $object_type )['time'];
+	}
+
+	/**
+	 * The latest title or description change of a post or term, whatever its kind (either alters the snippet, F13).
+	 *
+	 * @param int    $post_id     Post id, or term id for a term.
+	 * @param string $object_type post or term.
+	 * @return array{time: ?string, kind: string}
+	 */
+	public static function last_change( int $post_id, string $object_type = 'post' ): array {
 		$latest = null;
+		$kind   = 'title';
 		foreach ( self::for_object( $object_type, $post_id ) as $row ) {
 			$times = array( $row['started_at'] );
 			if ( self::RESTORED === $row['decision'] ) {
@@ -259,10 +274,14 @@ final class Tests {
 			foreach ( $times as $time ) {
 				if ( $time && ( null === $latest || $time > $latest ) ) {
 					$latest = $time;
+					$kind   = self::kind_of( $row );
 				}
 			}
 		}
-		return $latest;
+		return array(
+			'time' => $latest,
+			'kind' => $kind,
+		);
 	}
 
 	/**
@@ -351,7 +370,7 @@ final class Tests {
 				'decided_at' => self::now(),
 			)
 		);
-		Store::log( $id, (int) $row['post_id'], 'kept', (string) $row['test_title'], (string) $row['test_title'], '', self::type_of( $row ) );
+		Store::log( $id, (int) $row['post_id'], 'kept', (string) $row['test_title'], (string) $row['test_title'], '', self::type_of( $row ), self::kind_of( $row ) );
 		return self::get( $id ) ?? $row;
 	}
 
@@ -393,13 +412,14 @@ final class Tests {
 		$post_id = (int) $row['post_id'];
 		$prior   = $row['prior_test_id'] ? self::get( (int) $row['prior_test_id'] ) : null;
 		$type    = self::type_of( $row );
+		$kind    = self::kind_of( $row );
 		if ( $prior ) {
-			self::write_title( $type, $post_id, (string) $prior['test_title'] );
+			self::write_title( $type, $post_id, (string) $prior['test_title'], $kind );
 			self::update( (int) $prior['id'], array( 'applied' => 1 ) );
 		} else {
-			self::write_title( $type, $post_id, null );
+			self::write_title( $type, $post_id, null, $kind );
 		}
-		Store::log( $id, $post_id, 'restored', (string) $row['test_title'], $prior ? (string) $prior['test_title'] : (string) $row['original_title'], '', $type );
+		Store::log( $id, $post_id, 'restored', (string) $row['test_title'], $prior ? (string) $prior['test_title'] : (string) $row['original_title'], '', $type, $kind );
 		return self::get( $id ) ?? $row;
 	}
 
@@ -478,14 +498,26 @@ final class Tests {
 	}
 
 	/**
-	 * Write or remove the applied title of a post or term.
+	 * A row's kind; rows from before the column are titles.
+	 *
+	 * @param array<string, mixed> $row A test row.
+	 */
+	private static function kind_of( array $row ): string {
+		return 'description' === ( $row['kind'] ?? 'title' ) ? 'description' : 'title';
+	}
+
+	/**
+	 * Write or remove the applied title (or description) of a post or term.
 	 *
 	 * @param string      $object_type post or term.
 	 * @param int         $id          Post or term id.
 	 * @param string|null $title       Title, or null to remove.
+	 * @param string      $kind        title or description.
 	 */
-	private static function write_title( string $object_type, int $id, ?string $title ): void {
-		if ( 'term' === $object_type ) {
+	private static function write_title( string $object_type, int $id, ?string $title, string $kind = 'title' ): void {
+		if ( 'description' === $kind ) {
+			Store::set_description( $id, $title );
+		} elseif ( 'term' === $object_type ) {
 			Store::set_term( $id, $title );
 		} else {
 			Store::set( $id, $title );
@@ -746,7 +778,7 @@ final class Tests {
 				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE post_id = %d AND object_type = %s ORDER BY id ASC', Lifecycle::table(), $params[0], $params[1] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				break;
 			case 'applied_for_object':
-				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE post_id = %d AND object_type = %s AND applied = 1 ORDER BY id DESC LIMIT 1', Lifecycle::table(), $params[0], $params[1] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE post_id = %d AND object_type = %s AND kind = %s AND applied = 1 ORDER BY id DESC LIMIT 1', Lifecycle::table(), $params[0], $params[1], $params[2] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				break;
 			case 'restored':
 				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE decision = 'restored' AND decided_at IS NOT NULL ORDER BY id ASC LIMIT %d", Lifecycle::table(), $params[0] ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery

@@ -164,12 +164,13 @@ final class DailyJob {
 			);
 			return false;
 		}
-		$ok = array(
+		$ok    = array(
 			'fail_count'   => 0,
 			'last_error'   => null,
 			'last_checked' => self::now(),
 		);
-		if ( Reader::same( $read['title'], (string) $test['test_title'] ) ) {
+		$found = 'description' === ( $test['kind'] ?? 'title' ) ? $read['description'] : $read['title'];
+		if ( Reader::same( $found, (string) $test['test_title'] ) ) {
 			// A running test carries on to Google's steps, which settle `fail_count` and `last_checked`.
 			$fields                = Tests::UNCONFIRMED === $test['state'] ? $ok : array();
 			$fields['found_title'] = null;
@@ -180,7 +181,7 @@ final class DailyJob {
 			self::write( $progress, $fields );
 			return true;
 		}
-		$ok['found_title'] = mb_substr( $read['title'], 0, 1000 );
+		$ok['found_title'] = mb_substr( $found, 0, 1000 );
 		if ( Tests::UNCONFIRMED === $test['state'] ) {
 			self::write( $progress, $ok );
 			return false;
