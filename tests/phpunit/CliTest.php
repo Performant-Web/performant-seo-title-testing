@@ -100,7 +100,7 @@ class CliTest extends WP_UnitTestCase {
 		return array( $id, $post );
 	}
 
-	public function test_list_filters_and_keeps_the_nine_columns() {
+	public function test_list_filters_and_keeps_the_ten_columns() {
 		list( $a ) = $this->make( Tests::FINISHED, 0 );
 		$this->make( Tests::MEASURING );
 		$result = ( new Cli() )->do_list(
@@ -111,7 +111,7 @@ class CliTest extends WP_UnitTestCase {
 		);
 		$this->assertSame( 0, $result['code'] );
 		$this->assertCount( 1, $result['items'] );
-		$this->assertSame( array( 'id', 'url', 'state', 'stop_reason', 'verdict', 'decision', 'applied', 'test_title', 'started_at' ), array_keys( $result['items'][0] ) );
+		$this->assertSame( array( 'id', 'kind', 'url', 'state', 'stop_reason', 'verdict', 'decision', 'applied', 'test_title', 'started_at' ), array_keys( $result['items'][0] ) );
 		$this->assertSame( $a, (int) $result['items'][0]['id'] );
 	}
 
@@ -214,5 +214,17 @@ class CliTest extends WP_UnitTestCase {
 		$result = ( new Cli() )->do_cleanup( array() );
 		$this->assertSame( 2, $result['code'] );
 		$this->assertSame( array( 'Use --network: cleanup runs on every site of the network.' ), $result['lines'] );
+	}
+
+	public function test_list_and_show_print_kind() {
+		list( $id ) = $this->make( Tests::FINISHED, 0 );
+		$cli        = new Cli();
+		$result     = $cli->do_list( array( 'format' => 'csv' ) );
+		$this->assertSame( 0, $result['code'] );
+		$this->assertSame( array( 'id', 'kind', 'url', 'state', 'stop_reason', 'verdict', 'decision', 'applied', 'test_title', 'started_at' ), array_keys( $result['items'][0] ) );
+		$this->assertSame( 'title', $result['items'][0]['kind'] );
+		$show = $cli->do_show( array( (string) $id ), array() );
+		$this->assertSame( 0, $show['code'] );
+		$this->assertContains( 'kind', array_column( $show['items'], 'Field' ) );
 	}
 }

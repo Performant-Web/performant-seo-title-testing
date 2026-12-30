@@ -16,13 +16,64 @@ use Performant\SeoTitleTesting\Tests;
 final class Labels {
 
 	/**
+	 * What the row tests: `description` for a meta description test (F13), else `title`.
+	 *
+	 * @param array<string, mixed> $row A test row, or a log entry's data.
+	 */
+	public static function noun( array $row ): string {
+		return 'description' === ( $row['kind'] ?? 'title' ) ? 'description' : 'title';
+	}
+
+	/**
+	 * The panel's words that name what is tested (F6, F13).
+	 *
+	 * @param string $noun title or description.
+	 * @return array<string, string>
+	 */
+	public static function words( string $noun ): array {
+		if ( 'description' === $noun ) {
+			return array(
+				'original'        => __( 'Original description', 'performant-seo-title-testing' ),
+				'test'            => __( 'Test description', 'performant-seo-title-testing' ),
+				'kept_note'       => __( "This description is shown while the plugin is active. To make it permanent, copy it into your SEO plugin's meta description field for this page, then press Stop applying this description.", 'performant-seo-title-testing' ),
+				'keep'            => __( 'Keep the test description', 'performant-seo-title-testing' ),
+				/* translators: 1: page headline, 2: description. */
+				'keep_confirm'    => __( 'Keep the test description on %1$s? The page keeps showing "%2$s".', 'performant-seo-title-testing' ),
+				'stop'            => __( 'Stop applying this description', 'performant-seo-title-testing' ),
+				'restore'         => __( 'Restore the original description', 'performant-seo-title-testing' ),
+				/* translators: 1: page headline, 2: description. */
+				'restore_confirm' => __( 'Put the previous description back on %1$s? The page will show "%2$s".', 'performant-seo-title-testing' ),
+				/* translators: %d: test id. */
+				'delete_confirm'  => __( "Delete test #%d? Its row is removed; the page's description doesn't change.", 'performant-seo-title-testing' ),
+				'check'           => __( 'Check description', 'performant-seo-title-testing' ),
+			);
+		}
+		return array(
+			'original'        => __( 'Original title', 'performant-seo-title-testing' ),
+			'test'            => __( 'Test title', 'performant-seo-title-testing' ),
+			'kept_note'       => __( "This title is shown while the plugin is active. To make it permanent, copy it into your SEO plugin's title field for this page, then press Stop applying this title.", 'performant-seo-title-testing' ),
+			'keep'            => __( 'Keep the test title', 'performant-seo-title-testing' ),
+			/* translators: 1: page headline, 2: title. */
+			'keep_confirm'    => __( 'Keep the test title on %1$s? The page keeps showing "%2$s".', 'performant-seo-title-testing' ),
+			'stop'            => __( 'Stop applying this title', 'performant-seo-title-testing' ),
+			'restore'         => __( 'Restore the original title', 'performant-seo-title-testing' ),
+			/* translators: 1: page headline, 2: title. */
+			'restore_confirm' => __( 'Put the previous title back on %1$s? The page will show "%2$s".', 'performant-seo-title-testing' ),
+			/* translators: %d: test id. */
+			'delete_confirm'  => __( "Delete test #%d? Its row is removed; the page's title doesn't change.", 'performant-seo-title-testing' ),
+			'check'           => __( 'Check title', 'performant-seo-title-testing' ),
+		);
+	}
+
+	/**
 	 * The state's "Shown as" label.
 	 *
 	 * @param string $state A test state.
+	 * @param string $noun  title or description.
 	 */
-	public static function state_name( string $state ): string {
+	public static function state_name( string $state, string $noun = 'title' ): string {
 		$names = array(
-			Tests::UNCONFIRMED => __( 'Title not showing yet', 'performant-seo-title-testing' ),
+			Tests::UNCONFIRMED => 'description' === $noun ? __( 'Description not showing yet', 'performant-seo-title-testing' ) : __( 'Title not showing yet', 'performant-seo-title-testing' ),
 			Tests::WAITING     => __( 'Waiting for Google to re-read the page', 'performant-seo-title-testing' ),
 			Tests::MEASURING   => __( 'Measuring', 'performant-seo-title-testing' ),
 			Tests::FINISHED    => __( 'Finished', 'performant-seo-title-testing' ),
@@ -38,7 +89,7 @@ final class Labels {
 	 */
 	public static function state( array $row ): string {
 		if ( Tests::STOPPED !== $row['state'] ) {
-			return self::state_name( (string) $row['state'] );
+			return self::state_name( (string) $row['state'], self::noun( $row ) );
 		}
 		$reason = self::reason( $row );
 		return '' === $reason ? self::state_name( Tests::STOPPED ) : $reason;
@@ -50,7 +101,7 @@ final class Labels {
 	 * @param array<string, mixed> $row A test row.
 	 */
 	private static function reason( array $row ): string {
-		return self::stop_reason( (string) $row['stop_reason'], (string) $row['finished_at'] );
+		return self::stop_reason( (string) $row['stop_reason'], (string) $row['finished_at'], self::noun( $row ) );
 	}
 
 	/**
@@ -58,8 +109,9 @@ final class Labels {
 	 *
 	 * @param string $reason      A stop reason, one of Tests::STOP_*.
 	 * @param string $finished_at When it stopped, UTC (`Y-m-d H:i:s`); used for the title-lost date.
+	 * @param string $noun        title or description.
 	 */
-	public static function stop_reason( string $reason, string $finished_at ): string {
+	public static function stop_reason( string $reason, string $finished_at, string $noun = 'title' ): string {
 		$stopped = __( 'Stopped', 'performant-seo-title-testing' );
 		switch ( $reason ) {
 			case Tests::STOP_OWNER:
@@ -69,8 +121,12 @@ final class Labels {
 			case Tests::STOP_URL_CHANGED:
 				return $stopped . ': ' . __( "The page's address changed", 'performant-seo-title-testing' );
 			case Tests::STOP_TITLE_LOST:
-				/* translators: %s: a date. */
-				return $stopped . ': ' . sprintf( __( 'The page stopped showing the test title on %s', 'performant-seo-title-testing' ), self::pacific_date( $finished_at ) );
+				$lost = 'description' === $noun
+					/* translators: %s: a date. */
+					? __( 'The page stopped showing the test description on %s', 'performant-seo-title-testing' )
+					/* translators: %s: a date. */
+					: __( 'The page stopped showing the test title on %s', 'performant-seo-title-testing' );
+				return $stopped . ': ' . sprintf( $lost, self::pacific_date( $finished_at ) );
 			case Tests::STOP_DISCONNECTED:
 				return $stopped . ': ' . __( 'Google was disconnected', 'performant-seo-title-testing' );
 			case Tests::STOP_DEACTIVATED:

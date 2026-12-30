@@ -185,4 +185,23 @@ class FinishedTest extends WP_UnitTestCase {
 			$this->events()
 		);
 	}
+
+	public function test_description_test_names_its_kind() {
+		update_option( Finished::OPTION, '1', false );
+		do_action(
+			'perftitle_test_finished',
+			43,
+			array(
+				'id'      => 43,
+				'kind'    => 'description',
+				'url'     => 'https://example.org/a-page/',
+				'verdict' => 'unclear',
+				'state'   => 'finished',
+			)
+		);
+		$this->assertCount( 1, $this->sent );
+		$this->assertSame( '[Tom & Jo] Description test #43 finished: ' . Verdict::label( 'unclear' ), $this->sent[0]['subject'] );
+		$this->assertStringStartsWith( 'The description test on https://example.org/a-page/ has finished.', $this->sent[0]['message'] );
+		$this->assertStringContainsString( 'keep or restore the description: ', $this->sent[0]['message'] );
+	}
 }

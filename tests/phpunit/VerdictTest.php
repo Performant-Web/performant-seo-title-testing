@@ -164,4 +164,11 @@ class VerdictTest extends WP_UnitTestCase {
 		$this->assertSame( 'No clear difference', Verdict::label( 'unclear' ) );
 		$this->assertSame( 'Too little data to say', Verdict::label( 'too-little' ) );
 	}
+
+	public function test_limits_for_a_description_test_adds_the_spec_sentence() {
+		$title = Verdict::limits();
+		$this->assertSame( $title, Verdict::limits( 'title' ) );
+		$this->assertStringEndsWith( 'Search Console does not report which title was shown.', $title );
+		$this->assertSame( $title . ' Google often shows text of its own choosing instead of the meta description, so this change may not have been shown to searchers at all.', Verdict::limits( 'description' ) );
+	}
 }

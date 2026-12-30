@@ -52,6 +52,7 @@ Google's privacy policy: https://policies.google.com/privacy
 * Upgrades the plugin's table to database version 2 (a new `object_type` column; existing tests read `post`), and deleting the plugin also removes the applied titles of category and tag archives unless "Keep data" is ticked. Nothing you see changes yet.
 * The plugin's table gains a `kind` column in the same database version 2 (existing tests read `title`), ready for meta description tests; deleting the plugin also removes applied descriptions unless "Keep data" is ticked. Nothing you see changes yet.
 * You can test the title of a category, tag or other public taxonomy archive. The applied title shows on page 1 of the archive only.
+* With Yoast SEO or Rank Math active, you can test a page's meta description instead of its title. Google often shows text of its own choosing, so the result says so.
 
 = 0.1.0 =
 * Adds "Email me when a test finishes" on the Tests tab, off by default: one plain-text email to the site's administrator address when a result is ready.

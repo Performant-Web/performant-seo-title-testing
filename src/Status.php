@@ -238,6 +238,7 @@ final class Status {
 			'OpenSSL available' => self::yes( Credentials::openssl_available() ),
 			'Yoast SEO'         => $yoast,
 			'Rank Math'         => $rank,
+			'Description tests' => self::description_plugins(),
 			'Tests by state'    => self::counted( Tests::counts(), array( Tests::UNCONFIRMED, Tests::WAITING, Tests::MEASURING, Tests::FINISHED, Tests::STOPPED ) ),
 			'Tests by verdict'  => self::counted( Tests::verdict_counts(), array( 'higher', 'lower', 'unclear', 'too-little', 'no-data', 'position-moved' ) ),
 			'Applied titles'    => (string) (int) get_option( Store::APPLIED_OPTION, 0 ),
@@ -247,6 +248,21 @@ final class Status {
 			'Status'            => $header['condition'] . ' (' . $header['colour'] . ')',
 			'Log'               => self::log_lines(),
 		);
+	}
+
+	/**
+	 * Which active SEO plugins enable description tests (F13): "Yoast SEO", "Rank Math", both, or "none".
+	 */
+	public static function description_plugins(): string {
+		$names = array_keys(
+			array_filter(
+				array(
+					'Yoast SEO' => defined( 'WPSEO_VERSION' ),
+					'Rank Math' => defined( 'RANK_MATH_VERSION' ),
+				)
+			)
+		);
+		return $names ? implode( ' and ', $names ) : 'none';
 	}
 
 	/**

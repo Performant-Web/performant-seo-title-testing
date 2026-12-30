@@ -25,6 +25,7 @@ final class Panel {
 	public static function render( array $row ): void {
 		$id       = (int) $row['id'];
 		$headline = Labels::headline( $row );
+		$words    = Labels::words( Labels::noun( $row ) );
 		printf(
 			'<p><a href="%s">&larr; %s</a></p><h2>%s</h2>',
 			esc_url( Screen::url() ),
@@ -42,21 +43,21 @@ final class Panel {
 			'<table class="widefat striped perftitle-titles"><tbody><tr><th scope="row">%s</th><td>%s</td></tr><tr><th scope="row">%s</th><td>%s</td></tr><tr><th scope="row">%s</th><td>%s</td></tr></tbody></table>',
 			esc_html__( 'Page', 'performant-seo-title-testing' ),
 			esc_html( $headline ),
-			esc_html__( 'Original title', 'performant-seo-title-testing' ),
+			esc_html( $words['original'] ),
 			esc_html( (string) $row['original_title'] ),
-			esc_html__( 'Test title', 'performant-seo-title-testing' ),
+			esc_html( $words['test'] ),
 			esc_html( (string) $row['test_title'] )
 		);
 		if ( Tests::FINISHED === $row['state'] && '' !== (string) $row['verdict'] ) {
-			printf( '<p class="perftitle-limits">%s</p>', esc_html( Verdict::limits() ) );
+			printf( '<p class="perftitle-limits">%s</p>', esc_html( Verdict::limits( Labels::noun( $row ) ) ) );
 		}
 		if ( Tests::FINISHED === $row['state'] ) {
 			Chart::area( $id );
 		}
 		if ( Tests::KEPT === $row['decision'] && (int) $row['applied'] ) {
-			self::kept_note( $row );
+			self::kept_note( $row, $words['kept_note'] );
 		}
-		self::buttons( $row, $headline );
+		self::buttons( $row, $headline, $words );
 	}
 
 	/**
@@ -133,15 +134,16 @@ final class Panel {
 	}
 
 	/**
-	 * F6's note under a kept title, with Copy and a link to edit the post, or the term for an archive.
+	 * F6's note under a kept title or description, with Copy and a link to edit the post, or the term for an archive.
 	 *
-	 * @param array<string, mixed> $row A test row.
+	 * @param array<string, mixed> $row  A test row.
+	 * @param string               $note The note's words.
 	 */
-	private static function kept_note( array $row ): void {
+	private static function kept_note( array $row, string $note ): void {
 		$edit = self::edit_link( $row );
 		printf(
 			'<div class="perftitle-kept"><p>%s</p><p><button type="button" class="button" data-perftitle-copy="%s">%s</button>%s</p></div>',
-			esc_html__( "This title is shown while the plugin is active. To make it permanent, copy it into your SEO plugin's title field for this page, then press Stop applying this title.", 'performant-seo-title-testing' ),
+			esc_html( $note ),
 			esc_attr( (string) $row['test_title'] ),
 			esc_html__( 'Copy', 'performant-seo-title-testing' ),
 			$edit ? ' <a href="' . esc_url( $edit ) . '">' . esc_html__( 'Edit the page', 'performant-seo-title-testing' ) . '</a>' : ''
@@ -165,10 +167,11 @@ final class Panel {
 	/**
 	 * The buttons the row allows (F6), each with the confirmation naming the page and the title it will show.
 	 *
-	 * @param array<string, mixed> $row      A test row.
-	 * @param string               $headline The page's headline.
+	 * @param array<string, mixed>  $row      A test row.
+	 * @param string                $headline The page's headline.
+	 * @param array<string, string> $words    Labels::words() for the row's kind.
 	 */
-	private static function buttons( array $row, string $headline ): void {
+	private static function buttons( array $row, string $headline, array $words ): void {
 		$id       = (int) $row['id'];
 		$applied  = (int) $row['applied'];
 		$buttons  = array();
@@ -176,9 +179,8 @@ final class Panel {
 		if ( $finished && '' === (string) $row['decision'] && $applied ) {
 			$buttons[] = array(
 				'keep',
-				__( 'Keep the test title', 'performant-seo-title-testing' ),
-				/* translators: 1: page headline, 2: title. */
-				sprintf( __( 'Keep the test title on %1$s? The page keeps showing "%2$s".', 'performant-seo-title-testing' ), $headline, $row['test_title'] ),
+				$words['keep'],
+				sprintf( $words['keep_confirm'], $headline, $row['test_title'] ),
 			);
 		}
 		if ( $applied ) {
@@ -186,18 +188,16 @@ final class Panel {
 			$kept      = Tests::KEPT === $row['decision'];
 			$buttons[] = array(
 				'restore',
-				$kept ? __( 'Stop applying this title', 'performant-seo-title-testing' ) : __( 'Restore the original title', 'performant-seo-title-testing' ),
-				/* translators: 1: page headline, 2: title. */
-				sprintf( __( 'Put the previous title back on %1$s? The page will show "%2$s".', 'performant-seo-title-testing' ), $headline, $after ),
+				$kept ? $words['stop'] : $words['restore'],
+				sprintf( $words['restore_confirm'], $headline, $after ),
 			);
 		}
 		if ( Tests::can_delete( $row ) ) {
-			/* translators: %d: test id. */
-			$buttons[] = array( 'delete', __( 'Delete', 'performant-seo-title-testing' ), sprintf( __( "Delete test #%d? Its row is removed; the page's title doesn't change.", 'performant-seo-title-testing' ), $id ) );
+			$buttons[] = array( 'delete', __( 'Delete', 'performant-seo-title-testing' ), sprintf( $words['delete_confirm'], $id ) );
 		}
 		echo '<p class="perftitle-buttons">';
 		if ( self::is_running( $row ) ) {
-			$check = Tests::UNCONFIRMED === $row['state'] ? __( 'Check title', 'performant-seo-title-testing' ) : __( 'Check now', 'performant-seo-title-testing' );
+			$check = Tests::UNCONFIRMED === $row['state'] ? $words['check'] : __( 'Check now', 'performant-seo-title-testing' );
 			printf(
 				'<button type="button" class="button" data-perftitle-check>%s</button> <span data-perftitle-checking hidden>%s <button type="button" class="button-link" data-perftitle-cancel>%s</button></span> ',
 				esc_html( $check ),

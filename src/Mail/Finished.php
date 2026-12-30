@@ -7,6 +7,7 @@
 
 namespace Performant\SeoTitleTesting\Mail;
 
+use Performant\SeoTitleTesting\Admin\Labels;
 use Performant\SeoTitleTesting\Admin\Screen;
 use Performant\SeoTitleTesting\Core\Events;
 use Performant\SeoTitleTesting\Tests;
@@ -54,39 +55,46 @@ final class Finished {
 			return;
 		}
 		$label = Verdict::label( (string) ( $row['verdict'] ?? '' ) );
-		$sent  = wp_mail( $to, self::subject( $id, $label ), self::body( $id, (string) ( $row['url'] ?? '' ), $label ), array( 'Content-Type: text/plain; charset=UTF-8' ) );
+		$sent  = wp_mail( $to, self::subject( $id, $label, $row ), self::body( $id, (string) ( $row['url'] ?? '' ), $label, $row ), array( 'Content-Type: text/plain; charset=UTF-8' ) );
 		self::record( $id, $sent ? '' : 'wp_mail_failed' );
 	}
 
 	/**
 	 * The subject line.
 	 *
-	 * @param int    $id    Test id.
-	 * @param string $label The verdict's words.
+	 * @param int                  $id    Test id.
+	 * @param string               $label The verdict's words.
+	 * @param array<string, mixed> $row   The test row.
 	 */
-	private static function subject( int $id, string $label ): string {
+	private static function subject( int $id, string $label, array $row ): string {
 		$site = wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES );
-		/* translators: 1: site name, 2: test number, 3: the verdict's words. */
-		return sprintf( __( '[%1$s] Title test #%2$d finished: %3$s', 'performant-seo-title-testing' ), $site, $id, $label );
+		$text = 'description' === Labels::noun( $row )
+			/* translators: 1: site name, 2: test number, 3: the verdict's words. */
+			? __( '[%1$s] Description test #%2$d finished: %3$s', 'performant-seo-title-testing' )
+			/* translators: 1: site name, 2: test number, 3: the verdict's words. */
+			: __( '[%1$s] Title test #%2$d finished: %3$s', 'performant-seo-title-testing' );
+		return sprintf( $text, $site, $id, $label );
 	}
 
 	/**
 	 * The four lines of the body.
 	 *
-	 * @param int    $id    Test id.
-	 * @param string $url   The tested page's address.
-	 * @param string $label The verdict's words.
+	 * @param int                  $id    Test id.
+	 * @param string               $url   The tested page's address.
+	 * @param string               $label The verdict's words.
+	 * @param array<string, mixed> $row   The test row.
 	 */
-	private static function body( int $id, string $url, string $label ): string {
+	private static function body( int $id, string $url, string $label, array $row ): string {
+		$desc = 'description' === Labels::noun( $row );
 		return implode(
 			"\n",
 			array(
 				/* translators: %s: the tested page's address. */
-				sprintf( __( 'The title test on %s has finished.', 'performant-seo-title-testing' ), $url ),
+				sprintf( $desc ? __( 'The description test on %s has finished.', 'performant-seo-title-testing' ) : __( 'The title test on %s has finished.', 'performant-seo-title-testing' ), $url ),
 				'',
 				$label,
 				/* translators: %s: the link to the result on the plugin's screen. */
-				sprintf( __( 'See the result and keep or restore the title: %s', 'performant-seo-title-testing' ), Screen::url( array( 'test' => $id ) ) ),
+				sprintf( $desc ? __( 'See the result and keep or restore the description: %s', 'performant-seo-title-testing' ) : __( 'See the result and keep or restore the title: %s', 'performant-seo-title-testing' ), Screen::url( array( 'test' => $id ) ) ),
 			)
 		);
 	}
