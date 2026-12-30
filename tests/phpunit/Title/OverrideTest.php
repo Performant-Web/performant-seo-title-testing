@@ -95,6 +95,8 @@ class OverrideTest extends WP_UnitTestCase {
 	}
 
 	public function test_without_an_seo_plugin_no_description_callback_is_added() {
+		// Fails loudly if another test in this process defines an SEO constant, rather than passing for the wrong reason.
+		$this->assertTrue( ! defined( 'WPSEO_VERSION' ) && ! defined( 'RANK_MATH_VERSION' ) );
 		$id = $this->post_with_description();
 		$this->assertFalse( Override::description_supported() );
 		$this->assertFalse( has_filter( 'wpseo_metadesc', array( Override::class, 'description' ) ) );
@@ -365,5 +367,54 @@ class OverrideTest extends WP_UnitTestCase {
 		get_post_meta( $blog, Store::META_KEY, true );
 		// Recorded in SPEC §15.7: the main query does not prime the posts page's meta, so reading it costs one query.
 		$this->assertSame( 1, $wpdb->num_queries - $before );
+	}
+
+	/**
+	 * The posts page with a description applied, as posts_page_with_title() does for a title (SPEC §8 F13).
+	 *
+	 * @param string $text The applied description of the posts page.
+	 */
+	private function posts_page_with_description( string $text = 'Blog description' ): int {
+		update_option( 'perftitle_applied', 1 );
+		$blog = $this->posts_page_with_title();
+		Store::set_description( $blog, $text );
+		Override::register();
+		return $blog;
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_page_one_of_the_posts_page_applies_its_description() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+		define( 'WPSEO_VERSION', '29.1' );
+		self::factory()->post->create_many( 12 );
+		$blog = $this->posts_page_with_description();
+
+		$this->go_to( get_permalink( $blog ) );
+		$this->assertTrue( is_home() );
+		$this->assertFalse( is_paged() );
+		$this->assertSame( 'Blog description', Override::description( 'Original' ) );
+	}
+
+	/**
+	 * Runs apart so the constant stays defined for this test only.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_page_two_of_the_posts_page_keeps_its_description() {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- simulates the SEO plugin.
+		define( 'WPSEO_VERSION', '29.1' );
+		self::factory()->post->create_many( 12 );
+		$this->set_permalink_structure( '/%postname%/' );
+		$blog = $this->posts_page_with_description();
+
+		$this->go_to( get_permalink( $blog ) . 'page/2/' );
+		$this->assertTrue( is_paged() );
+		$this->assertSame( 'Original', Override::description( 'Original' ) );
 	}
 }
