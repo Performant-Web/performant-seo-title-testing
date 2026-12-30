@@ -24,7 +24,17 @@ final class Reader {
 	 */
 	public static function read( int $post_id ) {
 		$url = get_permalink( $post_id );
-		if ( ! is_string( $url ) || '' === $url ) {
+		return self::read_url( is_string( $url ) ? $url : '' );
+	}
+
+	/**
+	 * Read an address on this site as a logged-out visitor (a post's permalink or a term archive's link).
+	 *
+	 * @param string $url The address; the only one ever requested.
+	 * @return array{status: int, title: string, noindex: bool, canonical: ?string}|WP_Error
+	 */
+	public static function read_url( string $url ) {
+		if ( '' === $url ) {
 			return self::failure( 'no permalink', 'no permalink' );
 		}
 

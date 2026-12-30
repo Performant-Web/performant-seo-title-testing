@@ -315,4 +315,64 @@ class DailyJobTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( $row['last_checked'] );
 		$this->assertFalse( DailyJob::cancel() );
 	}
+
+	/**
+	 * A running test on a new category.
+	 *
+	 * @return array{0: int, 1: \WP_Term} Test id and term.
+	 */
+	private function make_term(): array {
+		$this->set_permalink_structure( '/%postname%/' );
+		create_initial_taxonomies(); // The permalink change drops the taxonomies' permastructs.
+		flush_rewrite_rules();
+		$term_id = self::factory()->term->create(
+			array(
+				'taxonomy' => 'category',
+				'name'     => 'Shoes',
+			)
+		);
+		$term    = get_term( $term_id, 'category' );
+		Store::set_term( $term->term_id, 'New' );
+		$id = Tests::create(
+			array(
+				'object_type'    => 'term',
+				'post_id'        => $term->term_id,
+				'url'            => get_term_link( $term ),
+				'original_title' => 'Old',
+				'test_title'     => 'New',
+				'state'          => Tests::UNCONFIRMED,
+				'applied'        => 1,
+				'length_days'    => 14,
+				'baseline_start' => '2026-05-01',
+				'baseline_end'   => '2026-05-14',
+			)
+		);
+		return array( $id, $term );
+	}
+
+	public function test_a_term_row_moves_to_waiting_when_the_archive_shows_the_title() {
+		list( $id, $term ) = $this->make_term();
+		$this->run_check();
+		$this->assertSame( Tests::WAITING, Tests::get( $id )['state'] );
+		$this->assertContains( get_term_link( $term ), $this->urls );
+	}
+
+	public function test_a_deleted_term_stops_the_test() {
+		list( $id, $term ) = $this->make_term();
+		remove_action( 'delete_term', array( Tests::class, 'on_delete_term' ) );
+		wp_delete_term( $term->term_id, 'category' );
+		$this->run_check();
+		$row = Tests::get( $id );
+		$this->assertSame( Tests::STOPPED, $row['state'] );
+		$this->assertSame( Tests::STOP_PAGE_GONE, $row['stop_reason'] );
+	}
+
+	public function test_a_changed_slug_stops_the_test() {
+		list( $id, $term ) = $this->make_term();
+		wp_update_term( $term->term_id, 'category', array( 'slug' => 'boots' ) );
+		$this->run_check();
+		$row = Tests::get( $id );
+		$this->assertSame( Tests::STOPPED, $row['state'] );
+		$this->assertSame( Tests::STOP_URL_CHANGED, $row['stop_reason'] );
+	}
 }

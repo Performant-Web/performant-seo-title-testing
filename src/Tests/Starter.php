@@ -8,6 +8,7 @@
 namespace Performant\SeoTitleTesting\Tests;
 
 use DateTimeZone;
+use Performant\SeoTitleTesting\Admin\Labels;
 use Performant\SeoTitleTesting\Core\Jobs;
 use Performant\SeoTitleTesting\Google\Client;
 use Performant\SeoTitleTesting\Google\Property;
@@ -18,6 +19,7 @@ use Performant\SeoTitleTesting\Title\Reader;
 use Performant\SeoTitleTesting\Title\Store;
 use WP_Error;
 use WP_Post;
+use WP_Term;
 
 /**
  * The only code that applies a title, and only inside the owner's Start (Must never 3).
@@ -27,7 +29,7 @@ final class Starter {
 	private const MAX_TITLE   = 255;
 	private const MAX_STORED  = 1000;
 	private const MAX_ERROR   = 255;
-	private const BAD_PAGE    = 'This address is not a published post or page of this site';
+	private const BAD_PAGE    = 'This address is not a published post, page or archive of this site';
 	private const TIME_FORMAT = 'Y-m-d H:i:s';
 
 	/**
@@ -37,22 +39,22 @@ final class Starter {
 	 * @return array<string, mixed>|WP_Error
 	 */
 	public static function preview( string $page ) {
-		$post = self::resolve( $page );
-		if ( is_wp_error( $post ) ) {
-			return $post;
+		$target = self::resolve_target( $page );
+		if ( is_wp_error( $target ) ) {
+			return $target;
 		}
-		$read = self::read_testable( $post );
+		$read = self::read_testable( $target );
 		if ( is_wp_error( $read ) ) {
 			return $read;
 		}
-		$url    = (string) get_permalink( $post );
 		$result = array(
-			'post_id'        => $post->ID,
-			'url'            => $url,
-			'headline'       => get_the_title( $post ),
+			'post_id'        => $target['id'],
+			'object_type'    => $target['object_type'],
+			'url'            => $target['url'],
+			'headline'       => $target['headline'],
 			'original_title' => $read['title'],
 		);
-		return $result + self::numbers( $url );
+		return $result + self::numbers( $target['url'] );
 	}
 
 	/**
@@ -81,11 +83,11 @@ final class Starter {
 	 * @return array<string, mixed>|WP_Error The new row.
 	 */
 	public static function start( string $page, string $title, int $days ) {
-		$post = self::resolve( $page );
-		if ( is_wp_error( $post ) ) {
-			return $post;
+		$target = self::resolve_target( $page );
+		if ( is_wp_error( $target ) ) {
+			return $target;
 		}
-		$refusal = self::refuse_start( $post, $days );
+		$refusal = self::refuse_start( $target, $days );
 		if ( $refusal ) {
 			return $refusal;
 		}
@@ -93,7 +95,7 @@ final class Starter {
 		if ( '' === $title || mb_strlen( $title ) > self::MAX_TITLE ) {
 			return new WP_Error( 'perftitle_bad_title', 'The test title must be 1 to 255 characters', array( 'status' => 400 ) );
 		}
-		$read = self::read_testable( $post );
+		$read = self::read_testable( $target );
 		if ( is_wp_error( $read ) ) {
 			return $read;
 		}
@@ -103,15 +105,102 @@ final class Starter {
 		if ( ! Tests::make_room() ) {
 			return new WP_Error( 'perftitle_full', 'The list of tests is full', array( 'status' => 409 ) );
 		}
-		$id = self::write_row( $post, $read['title'], $title, $days );
+		$id = self::write_row( $target, $read['title'], $title, $days );
 		if ( $id < 1 ) {
 			return new WP_Error( 'perftitle_no_table', 'The test could not be saved', array( 'status' => 503 ) );
 		}
-		Store::set( $post->ID, $title );
-		Store::log( $id, $post->ID, 'applied', $read['title'], $title );
+		if ( 'term' === $target['object_type'] ) {
+			Store::set_term( $target['id'], $title );
+		} else {
+			Store::set( $target['id'], $title );
+		}
+		Store::log( $id, $target['id'], 'applied', $read['title'], $title, '', $target['object_type'] );
 		Jobs::schedule_daily( DailyJob::HOOK );
-		self::second_read( $id, $post->ID, $title );
+		self::second_read( $id, $target['url'], $title );
 		return Tests::get( $id ) ?? array();
+	}
+
+	/**
+	 * Step 1.1 (F12): the post or the term archive a page string names, or the refusal.
+	 *
+	 * @param string $page Digits (a post ID) or an address.
+	 * @return array{object_type: string, id: int, url: string, headline: string}|WP_Error
+	 */
+	public static function resolve_target( string $page ) {
+		$post = self::resolve( $page );
+		if ( $post instanceof WP_Post ) {
+			return array(
+				'object_type' => 'post',
+				'id'          => $post->ID,
+				'url'         => (string) get_permalink( $post ),
+				'headline'    => get_the_title( $post ),
+			);
+		}
+		$term = ctype_digit( trim( $page ) ) ? null : self::term_for( trim( $page ) );
+		$link = $term ? get_term_link( $term ) : null;
+		if ( ! $term || ! is_string( $link ) ) {
+			return self::bad_page();
+		}
+		return array(
+			'object_type' => 'term',
+			'id'          => $term->term_id,
+			'url'         => $link,
+			'headline'    => Labels::term_label( $term ),
+		);
+	}
+
+	/**
+	 * The term whose archive page 1 an address is, by the rewrite rules WordPress itself matches (SPEC §15.10).
+	 *
+	 * @param string $page An address.
+	 */
+	private static function term_for( string $page ): ?WP_Term {
+		global $wp_rewrite;
+		$home = wp_parse_url( home_url() );
+		$url  = wp_parse_url( $page );
+		if ( ! is_array( $home ) || ! is_array( $url ) || strtolower( (string) ( $url['host'] ?? '' ) ) !== strtolower( (string) ( $home['host'] ?? '' ) ) ) {
+			return null;
+		}
+		$path = substr( (string) ( $url['path'] ?? '' ), strlen( (string) ( $home['path'] ?? '' ) ) );
+		$path = trim( $path, '/' );
+		$vars = self::match_rewrite( $path, $wp_rewrite->wp_rewrite_rules() );
+		if ( '' === $path || null === $vars || (int) ( $vars['paged'] ?? 1 ) > 1 ) {
+			return null;
+		}
+		foreach ( get_taxonomies( array(), 'objects' ) as $taxonomy ) {
+			$var = $taxonomy->query_var;
+			if ( ! $var || empty( $vars[ $var ] ) || ! is_string( $vars[ $var ] ) || ! is_taxonomy_viewable( $taxonomy ) ) {
+				continue;
+			}
+			$slug = wp_basename( $vars[ $var ] ); // A nested path is reduced to its last segment, as WP_Query does.
+			$term = get_term_by( 'slug', $slug, $taxonomy->name );
+			return $term instanceof WP_Term ? $term : null;
+		}
+		return null;
+	}
+
+	/**
+	 * The query variables of the first rewrite rule a path matches.
+	 *
+	 * @param string                      $path  Path below the home address, no slashes at the ends.
+	 * @param array<string, string>|false $rules The rewrite rules.
+	 * @return array<string, mixed>|null
+	 */
+	private static function match_rewrite( string $path, $rules ): ?array {
+		$vars = array();
+		foreach ( (array) $rules as $pattern => $query ) {
+			if ( ! preg_match( "#^$pattern#", $path, $m ) ) {
+				continue;
+			}
+			$query = (string) preg_replace_callback(
+				'/\$matches\[(\d+)\]/',
+				static fn( array $n ): string => rawurlencode( $m[ (int) $n[1] ] ?? '' ),
+				(string) preg_replace( '!^.+\?!', '', (string) $query )
+			);
+			wp_parse_str( $query, $vars );
+			return array_combine( array_map( 'strval', array_keys( $vars ) ), $vars );
+		}
+		return null;
 	}
 
 	/**
@@ -178,11 +267,11 @@ final class Starter {
 	/**
 	 * Step 1.2: read the page and refuse what can't be tested.
 	 *
-	 * @param WP_Post $post The post.
+	 * @param array{object_type: string, id: int, url: string, headline: string} $target The post or term.
 	 * @return array{status: int, title: string, noindex: bool, canonical: ?string}|WP_Error
 	 */
-	private static function read_testable( WP_Post $post ) {
-		$read = Reader::read( $post->ID );
+	private static function read_testable( array $target ) {
+		$read = Reader::read_url( $target['url'] );
 		if ( is_wp_error( $read ) ) {
 			return $read;
 		}
@@ -190,7 +279,7 @@ final class Starter {
 			return new WP_Error( 'perftitle_not_testable', 'This page asks search engines not to index it', array( 'status' => 400 ) );
 		}
 		$canonical = $read['canonical'];
-		if ( null !== $canonical && Reader::canonical_differs( $canonical, (string) get_permalink( $post ) ) ) {
+		if ( null !== $canonical && Reader::canonical_differs( $canonical, $target['url'] ) ) {
 			return new WP_Error(
 				'perftitle_not_testable',
 				'This page names another address as its canonical: ' . $canonical . '. Search Console counts its clicks under that address',
@@ -203,10 +292,10 @@ final class Starter {
 	/**
 	 * The refusals of Start between step 1.1 and the title: connection, open test, too soon.
 	 *
-	 * @param WP_Post $post The post.
-	 * @param int     $days Test length.
+	 * @param array{object_type: string, id: int, url: string, headline: string} $target The post or term.
+	 * @param int                                                                $days   Test length.
 	 */
-	private static function refuse_start( WP_Post $post, int $days ): ?WP_Error {
+	private static function refuse_start( array $target, int $days ): ?WP_Error {
 		if ( ! Property::is_connected() ) {
 			return new WP_Error( 'perftitle_not_connected', 'Connect Search Console first', array( 'status' => 409 ) );
 		}
@@ -218,7 +307,7 @@ final class Starter {
 				array( 'status' => 409 )
 			);
 		}
-		$last = Tests::last_title_change( $post->ID );
+		$last = Tests::last_title_change( $target['id'], $target['object_type'] );
 		if ( null === $last || ! Periods::too_soon( $last, $days ) ) {
 			return null;
 		}
@@ -243,18 +332,19 @@ final class Starter {
 	/**
 	 * Insert the row and hand an earlier kept title's `applied` over.
 	 *
-	 * @param WP_Post $post     The post.
-	 * @param string  $original The title the page has now.
-	 * @param string  $title    The test title.
-	 * @param int     $days     Test length.
+	 * @param array{object_type: string, id: int, url: string, headline: string} $target   The post or term.
+	 * @param string                                                             $original The title the page has now.
+	 * @param string                                                             $title    The test title.
+	 * @param int                                                                $days     Test length.
 	 * @return int The new id, 0 on failure.
 	 */
-	private static function write_row( WP_Post $post, string $original, string $title, int $days ): int {
-		$prior             = Tests::applied_for_post( $post->ID );
+	private static function write_row( array $target, string $original, string $title, int $days ): int {
+		$prior             = Tests::applied_for_object( $target['object_type'], $target['id'] );
 		list( $from, $to ) = Periods::baseline( Periods::today(), $days );
 		$fields            = array(
-			'post_id'        => $post->ID,
-			'url'            => (string) get_permalink( $post ),
+			'object_type'    => $target['object_type'],
+			'post_id'        => $target['id'],
+			'url'            => $target['url'],
 			'original_title' => mb_substr( $original, 0, self::MAX_STORED ),
 			'test_title'     => $title,
 			'length_days'    => $days,
@@ -278,12 +368,12 @@ final class Starter {
 	/**
 	 * Step 2.6: read the page again and record what it shows.
 	 *
-	 * @param int    $id      Test id.
-	 * @param int    $post_id Post ID.
-	 * @param string $title   The test title.
+	 * @param int    $id    Test id.
+	 * @param string $url   The page's address.
+	 * @param string $title The test title.
 	 */
-	private static function second_read( int $id, int $post_id, string $title ): void {
-		$read = Reader::read( $post_id );
+	private static function second_read( int $id, string $url, string $title ): void {
+		$read = Reader::read_url( $url );
 		if ( is_wp_error( $read ) ) {
 			Tests::transition(
 				$id,
