@@ -99,6 +99,45 @@ class StoreTest extends WP_UnitTestCase {
 		$this->assertSame( 'deactivated', $entry['data']['reason'] );
 	}
 
+	public function test_set_term_writes_the_term_meta_and_counts_with_post_meta() {
+		$term = self::factory()->term->create();
+		$post = self::factory()->post->create();
+		Store::set( $post, 'Post Title' );
+
+		Store::set_term( $term, 'Shoes for Every Day \\ "q"' );
+
+		$this->assertSame(
+			array(
+				'term_id' => $term,
+				'title'   => 'Shoes for Every Day \\ "q"',
+			),
+			get_term_meta( $term, '_perftitle_title', true )
+		);
+		$this->assertSame( 2, (int) get_option( 'perftitle_applied' ) );
+
+		Store::set_term( $term, null );
+		$this->assertSame( '', get_term_meta( $term, '_perftitle_title', true ) );
+		$this->assertSame( 1, (int) get_option( 'perftitle_applied' ) );
+	}
+
+	public function test_log_for_a_term_records_object_type_and_fires_no_action() {
+		$fired = 0;
+		add_action(
+			'perftitle_title_changed',
+			static function () use ( &$fired ) {
+				++$fired;
+			}
+		);
+
+		Store::log( 5, 77, 'applied', 'Old', 'New', '', 'term' );
+		Store::log( 5, 77, 'restored', 'New', 'Old', '', 'term' );
+
+		$this->assertSame( 0, $fired );
+		$entry = Events::last( 1 )[0];
+		$this->assertSame( 'term', $entry['data']['object_type'] );
+		$this->assertSame( 77, $entry['data']['post_id'] );
+	}
+
 	public function test_other_plugins_data_is_untouched() {
 		global $wpdb;
 		$id = self::factory()->post->create();

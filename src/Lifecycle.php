@@ -18,13 +18,14 @@ use WP_Site;
  */
 final class Lifecycle {
 
-	public const DB_VERSION         = 1;
+	public const DB_VERSION         = 2;
 	public const VERSION_OPTION     = 'perftitle_db_version';
 	public const STATE_OPTION       = 'perftitle_state';
 	public const KEEP_DATA_OPTION   = 'perftitle_keep_data';
 	public const CLEANED_OPTION     = 'perftitle_cleaned';
 	public const DEACTIVATED_OPTION = 'perftitle_deactivated_at';
 	private const TABLE_NAME_SUFFIX = 'perftitle_tests';
+	private const V03_COLUMNS       = array( 'object_type' => "ADD COLUMN object_type VARCHAR(8) NOT NULL DEFAULT 'post' AFTER post_id" );
 	private const KEPT_OPTIONS      = array( Store::APPLIED_OPTION, self::VERSION_OPTION, 'perftitle_events' );
 
 	/**
@@ -252,7 +253,7 @@ final class Lifecycle {
 
 	/**
 	 * Remove this site's data. The Google key, its token and the schedule go always; with "Keep data"
-	 * the table, the post meta and the options in KEPT_OPTIONS stay (SPEC §9, §14; Must never 8).
+	 * the table, the post and term meta and the options in KEPT_OPTIONS stay (SPEC §9, §14; Must never 8).
 	 */
 	public static function uninstall_site(): void {
 		global $wpdb;
@@ -272,6 +273,7 @@ final class Lifecycle {
 			Tests::forget();
 			$wpdb->suppress_errors( $quiet );
 			delete_post_meta_by_key( Store::META_KEY );
+			delete_metadata( 'term', 0, Store::META_KEY, '', true );
 		}
 		$kept = $keep ? self::KEPT_OPTIONS : array();
 		foreach ( array( 'perftitle_', '_transient_perftitle_', '_transient_timeout_perftitle_' ) as $prefix ) {
@@ -323,7 +325,46 @@ final class Lifecycle {
 		if ( 1 === $step ) {
 			return self::create_table();
 		}
+		if ( 2 === $step ) {
+			return self::add_columns();
+		}
 		return true;
+	}
+
+	/**
+	 * Step 2, the v0.3 columns: add each one the table lacks (a fresh step 1 already has them all).
+	 * Existing rows take the column's default.
+	 */
+	private static function add_columns(): bool {
+		global $wpdb;
+		$table = esc_sql( self::table() );
+		foreach ( self::V03_COLUMNS as $name => $add ) {
+			$quiet = $wpdb->suppress_errors( true );
+			$found = $wpdb->get_var( $wpdb->prepare( "SHOW COLUMNS FROM `{$table}` LIKE %s", $wpdb->esc_like( $name ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Our own table name.
+			$added = null !== $found || false !== $wpdb->query( "ALTER TABLE `{$table}` " . $add ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Our own table; the SQL is the constant above.
+			$error = is_string( $wpdb->last_error ) ? $wpdb->last_error : '';
+			$wpdb->suppress_errors( $quiet );
+			if ( ! $added ) {
+				self::record_table_error( '' !== $error ? $error : 'The table could not be upgraded.' );
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Store why the table could not be created or upgraded, for the F8 notice.
+	 *
+	 * @param string $message The database's reason.
+	 */
+	private static function record_table_error( string $message ): void {
+		self::set_state(
+			'table_error',
+			array(
+				'message' => $message,
+				'time'    => Periods::now()->format( 'Y-m-d H:i:s' ),
+			)
+		);
 	}
 
 	/**
@@ -343,13 +384,7 @@ final class Lifecycle {
 		if ( self::table_exists() ) {
 			return true;
 		}
-		self::set_state(
-			'table_error',
-			array(
-				'message' => '' !== $error ? $error : 'The table could not be created.',
-				'time'    => Periods::now()->format( 'Y-m-d H:i:s' ),
-			)
-		);
+		self::record_table_error( '' !== $error ? $error : 'The table could not be created.' );
 		return false;
 	}
 
@@ -373,6 +408,7 @@ final class Lifecycle {
 		return "CREATE TABLE {$table} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   post_id BIGINT UNSIGNED NOT NULL,
+  object_type VARCHAR(8) NOT NULL DEFAULT 'post',
   url TEXT NOT NULL,
   original_title TEXT NOT NULL,
   test_title VARCHAR(255) NOT NULL,

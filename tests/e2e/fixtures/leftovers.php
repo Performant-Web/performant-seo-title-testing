@@ -4,7 +4,7 @@
  * `wp eval-file <this file>`, with the plugin inactive or uninstalled: it uses no plugin code.
  *
  * Prints a JSON list of what still carries our prefix, each as `<where>:<name>`: options and network
- * options, user and post meta keys, cron hooks on any site, Action Scheduler groups, tables, and an
+ * options, user, post and term meta keys, cron hooks on any site, Action Scheduler groups, tables, and an
  * uploads folder.
  *
  * @package Performant\SeoTitleTesting
@@ -33,6 +33,7 @@ foreach ( $perftitle_sites as $perftitle_site ) {
 	}
 	$perftitle_scan( 'option', $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", $perftitle_like ) );
 	$perftitle_scan( 'postmeta', $wpdb->prepare( "SELECT DISTINCT meta_key FROM {$wpdb->postmeta} WHERE meta_key LIKE %s", $perftitle_like ) );
+	$perftitle_scan( 'termmeta', $wpdb->prepare( "SELECT DISTINCT meta_key FROM {$wpdb->termmeta} WHERE meta_key LIKE %s", $perftitle_like ) );
 	wp_cache_delete( 'cron', 'options' );
 	foreach ( (array) _get_cron_array() as $perftitle_hooks ) {
 		foreach ( array_keys( (array) $perftitle_hooks ) as $perftitle_hook ) {
