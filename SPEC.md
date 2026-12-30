@@ -126,6 +126,8 @@ The plugin does the whole job for one site: one honest title test after another.
 - **Sign in with Google (one-click connect):** v0.1 connects with the owner's own key, so no service of ours sits in between.
 - **Other search engines:** later; each needs its own account and API.
 
+Several of these **later** items were since answered: the posts page, finding pages and charts are v0.2 (below), and the rest were answered in #174; the table under "Not in v0.2" gives each answer and wins over "later" here.
+
 ### In v0.2
 
 v0.2 is built from the **later** items above that fit §6 Must never and need no new outside host, no new Composer or npm dependency and no new personal data. v0.1 text above is unchanged; where a v0.2 feature changes what a v0.1 line says, the feature says so. Issues for v0.2 do not wait for the v0.1 release (Mike, 2026-12-25).
@@ -136,7 +138,7 @@ v0.2 is built from the **later** items above that fit §6 Must never and need no
 | **v0.2** Find which pages to test | a list of the site's pages with the most clicks in the last 28 days, one Google call when the owner presses the button, nothing stored | F10 |
 | **v0.2** Charts | a daily chart of a finished test's page and of the rest of the site, one pair of Google calls when the owner opens it, nothing stored | F11 |
 
-**Not in v0.2, and not written in this SPEC.** Each is a decision for the owner of the product. Mike's answers, recorded in #174 (lead, 2026-12-30), are:
+**Not in v0.2, and not written in this SPEC.** Each is a decision for the owner of the product. Mike accepted the recommendations in #174 (2026-12-30 10:46 Toronto) and the lead confirmed them item by item (10:55 Toronto):
 
 | Later item | Answer | Why, in short |
 | --- | --- | --- |
@@ -613,7 +615,7 @@ Edge cases to test, each with its expected result: a range end stored as −0.00
 - **External requests**, each started by the owner (STANDARDS N4) and listed in the readme's "External services" section with what is sent:
   - *The site itself:* on Check page and Start test, and once a day while a test the owner started is running, and on Check now. The tested page's public URL, no cookies.
   - *Google*, only for these actions of the owner: saving their key, Retry and picking a property (`www.googleapis.com`, the list of properties); Check page (`www.googleapis.com`, the page's clicks and impressions); and a running test's daily check and Check now (`searchconsole.googleapis.com`, one inspection of the tested URL while waiting; `www.googleapis.com`, five Search Analytics queries when the test period is over). Before any of them, when the cached token is older than 55 minutes, a signed token request (`oauth2.googleapis.com`). What is sent: the token request, the tested page's URL, the property's name and the dates. What comes back and is stored: counts of clicks and impressions, average positions, a crawl time and a link.
-  - Nothing is ever sent to us. There is no account with us, no card and no email address anywhere in the plugin.
+  - Nothing is ever sent to us. There is no account with us, no card and no email address anywhere in the plugin. v0.3's email when a test finishes (§7) goes to the address in WordPress's own `admin_email` option, read when the email is sent; the plugin stores no address of its own.
 - **Personal data:** none stored. The rows hold a post's ID, URL and titles and aggregate counts from Search Console; no user is recorded with a test or a log entry; the service account's address identifies a machine account. The stored service-account key and the Search Console property addresses belong to the site, not to a person, so no exporter or eraser is registered (decided by Mike, 2026-12-28, #156). If a field ever holds a person's data, add both then. `Lifecycle` registers privacy-policy text (CORE C13) naming Google Search Console as the one outside service the owner may connect.
 - **Security beyond STANDARDS §3:** the Google key is a secret (§3.6): autoload off, write-only in the UI and REST, masked everywhere, deleted on Disconnect and always on uninstall. The token endpoint and API hosts are constants, so an uploaded file cannot point the plugin at another server. Uploaded JSON is capped at 16 KB and parsed with `json_decode`. `Title\Reader` requests only the permalink of a post of this site. The test title is plain text: stored through `sanitize_text_field`, escaped where it is printed, in the `<title>` and on our screen.
 
