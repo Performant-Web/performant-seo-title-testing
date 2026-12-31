@@ -59,6 +59,8 @@ class StarterTest extends WP_UnitTestCase {
 		Token::forget();
 		delete_option( Lifecycle::STATE_OPTION );
 		remove_filter( 'pre_http_request', array( $this, 'fake_http' ), 10 );
+		remove_filter( 'pre_option_rewrite_rules', array( $this, 'pre_rewrite_rules' ) );
+		$this->rewrite_rules = null;
 		parent::tear_down();
 	}
 
@@ -461,7 +463,6 @@ class StarterTest extends WP_UnitTestCase {
 		$private_link = get_term_link( $private );
 		$bad[]        = is_string( $private_link ) ? $private_link : home_url( '/private_tax/' . $private->slug . '/' );
 		$bad[]        = home_url( '/?private_tax=' . $private->slug );
-		$this->assertIsString( $bad[ count( $bad ) - 2 ], 'the non-viewable taxonomy address' );
 		foreach ( $bad as $page ) {
 			foreach ( array( Starter::preview( $page ), Starter::start( $page, 'T', 14 ) ) as $result ) {
 				$this->assertSame( 'perftitle_bad_page', $this->code( $result ), $page );
@@ -470,6 +471,43 @@ class StarterTest extends WP_UnitTestCase {
 		}
 		$this->assertSame( array(), $this->requests );
 		$this->assertIsArray( Starter::preview( (string) self::factory()->post->create() ) );
+	}
+
+	/**
+	 * Rewrite rules to use instead of the stored ones, or null for the stored ones.
+	 *
+	 * @var array<string, string>|null
+	 */
+	private $rewrite_rules = null;
+
+	public function pre_rewrite_rules( $pre ) {
+		return null === $this->rewrite_rules ? $pre : $this->rewrite_rules;
+	}
+
+	/**
+	 * A rewrite rule matches the non-viewable taxonomy's address, so the viewability check in term_for() is what refuses it.
+	 */
+	public function test_a_matching_address_of_a_non_viewable_taxonomy_is_refused() {
+		$public  = $this->term_archive( 'perftitle_custom', 'Public Shoes' );
+		$private = $this->term_archive( 'private_tax', 'Hidden' );
+		// WordPress clears the query var of a taxonomy that is not publicly queryable, and term_for() skips a taxonomy
+		// without one before it reaches the viewability check. Put it back on the registered object, so the check is reached.
+		get_taxonomy( 'private_tax' )->query_var = 'private_tax';
+
+		$this->rewrite_rules = array(
+			'private_tax/([^/]+)/?$'      => 'index.php?private_tax=$matches[1]',
+			'perftitle_custom/([^/]+)/?$' => 'index.php?perftitle_custom=$matches[1]',
+		);
+		add_filter( 'pre_option_rewrite_rules', array( $this, 'pre_rewrite_rules' ) );
+		$public_page  = home_url( '/perftitle_custom/' . $public->slug . '/' );
+		$private_page = home_url( '/private_tax/' . $private->slug . '/' );
+		// The control: the rule is matched, so the public taxonomy's address is accepted (and fetched).
+		$this->assertIsArray( Starter::preview( $public_page ), 'the control address' );
+		$this->requests = array();
+		foreach ( array( Starter::preview( $private_page ), Starter::start( $private_page, 'T', 14 ) ) as $result ) {
+			$this->assertSame( 'perftitle_bad_page', $this->code( $result ), $private_page );
+		}
+		$this->assertSame( array(), $this->requests );
 	}
 
 	public function test_preview_of_a_term_archive() {
